@@ -67,30 +67,16 @@ const sortCategoriesForUser = (groups, currentUser) => {
   return entries;
 };
 
+// Anställda låses till sin kategori (employee.category / inferCategory) — en anställd
+// visas i exakt EN kategori. I den kategorin visas ALLA deras skift, oavsett avdelning
+// (per Bjørn 2026-11-25: annars blir det förvirrande när man byter kategori).
 export const groupByShiftCategory = (employeeList, allShifts, allDepartments, firstDate, lastDate) => {
-  const deptNameById = new Map((allDepartments || []).filter(Boolean).map(d => [d.id, d.name || d.id]));
-  const employeeById = new Map(employeeList.map(e => [String(e.id), e]));
-  const categoriesByEmployee = new Map();
-  for (const shift of allShifts || []) {
-    if (!shift.date || shift.date < firstDate || shift.date > lastDate) continue;
-    const emp = employeeById.get(String(shift.employeeId));
-    if (!emp) continue;
-    const cat = deptNameToCategory(deptNameById.get(shift.departmentId));
-    if (!cat) continue;
-    if (!categoriesByEmployee.has(String(emp.id))) categoriesByEmployee.set(String(emp.id), new Set());
-    categoriesByEmployee.get(String(emp.id)).add(cat);
-  }
   const groups = new Map();
   for (const category of EMPLOYEE_CATEGORIES) groups.set(category, []);
-  for (const employee of employeeList) {
-    const cats = categoriesByEmployee.get(String(employee.id));
-    if (cats && cats.size > 0) {
-      for (const cat of cats) groups.get(cat).push(employee);
-    } else {
-      const base = inferCategory(employee);
-      if (!groups.has(base)) groups.set(base, []);
-      groups.get(base).push(employee);
-    }
+  for (const employee of employeeList || []) {
+    const base = inferCategory(employee);
+    if (!groups.has(base)) groups.set(base, []);
+    groups.get(base).push(employee);
   }
   return [...groups.entries()].filter(([, emps]) => emps.length > 0);
 };
@@ -168,10 +154,9 @@ function ShiftCalendar({
     return sortCategoriesForUser(groups, currentUser);
   }, [employees, shifts, departments, firstDateStr, lastDateStr, currentUser]);
   const shiftsForCell = useCallback((category, employeeId, dateStr) => {
-    const forCell = shiftIndex.get(`${String(employeeId)}|${dateStr}`) || EMPTY_SHIFTS;
-    if (forCell.length === 0) return forCell;
-    return SHIFTS_BY_CATEGORY(forCell, category, deptNameById);
-  }, [shiftIndex, deptNameById]);
+    // Alla skift för anställda i kategorin, oavsett avdelning (kategori-lås, se groupByShiftCategory)
+    return shiftIndex.get(`${String(employeeId)}|${dateStr}`) || EMPTY_SHIFTS;
+  }, [shiftIndex]);
 
   const getWeekNumber = (date) => {
     const d = new Date(date);
