@@ -3,7 +3,8 @@
 
 import { initializeApp } from "firebase/app";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDoc, getDocs, setDoc, addDoc, deleteDoc, updateDoc, query, where, onSnapshot, writeBatch } from "firebase/firestore";
-import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, updatePassword } from "firebase/auth";
+import { getFunctions, httpsCallable } from "firebase/functions";
 
 // ============ FIREBASE CONFIGURATION ============
 // Config is environment-driven so a separate test/staging environment can point
@@ -31,6 +32,7 @@ const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
 });
 const auth = getAuth(app);
+const functions = getFunctions(app);
 
 // Cloud Functions URL for iCal endpoints. Derived from the active project ID so
 // staging points at its own functions automatically. Overridable via VITE_API_URL.
@@ -715,6 +717,31 @@ export const signIn = async (email, password) => {
     throw error;
   }
 };
+
+/**
+ * Skapa Firebase Auth-konto (första inloggningen migrerar från lösenord-hash i employees)
+ */
+export const createAuthUser = (email, password) => createUserWithEmailAndPassword(auth, email, password);
+
+/**
+ * Uppdatera lösenordet i Firebase Auth (bästa försök — employees-dokumentet är källan vid login)
+ */
+export const updateAuthPassword = (newPassword) =>
+  auth.currentUser ? updatePassword(auth.currentUser, newPassword) : Promise.resolve();
+
+/**
+ * Synka admin/superadmin custom claims från employees-dokumentet (Cloud Function)
+ */
+export const callSyncMyClaims = async () => {
+  const r = await httpsCallable(functions, 'syncMyClaims')({});
+  return r.data;
+};
+
+/**
+ * Tvinga ny ID-token (så nya custom claims gäller direkt)
+ */
+export const refreshIdToken = () =>
+  auth.currentUser ? auth.currentUser.getIdToken(true) : Promise.resolve(null);
 
 /**
  * Sign out current user

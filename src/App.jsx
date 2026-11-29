@@ -36,7 +36,13 @@ import {
   getSwapRequestsByEmployee,
   logAdminAction,
   getAuditLogs,
-  functionsUrl
+  functionsUrl,
+  signIn,
+  signOutUser,
+  createAuthUser,
+  updateAuthPassword,
+  callSyncMyClaims,
+  refreshIdToken
 } from './firebase';
 import AuditLogView from './components/AuditLogView';
 import GroupEventModal from './components/GroupEventModal';
@@ -264,6 +270,32 @@ function App() {
       return false;
     }
 
+    // Firebase Auth (sikkerhetslag for Firestore-reglene): logg inn, migrer ved behov,
+    // synk admin/superadmin-claims fra employees-dokumentet og tving ny token.
+    const authEmail = (user.email || '').trim();
+    if (!authEmail.includes('@')) {
+      alert('Denne ansatte mangler e-postadresse. Be admin legge til e-post pa ansattkortet for innlogging.');
+      return false;
+    }
+    try {
+      try {
+        await signIn(authEmail, password);
+      } catch (e) {
+        if (e && e.code === 'auth/user-not-found') {
+          await createAuthUser(authEmail, password); // forste innlogging migrerer til Auth
+          await signIn(authEmail, password);
+        } else {
+          throw e;
+        }
+      }
+      await callSyncMyClaims();
+      await refreshIdToken();
+    } catch (e) {
+      console.error('Auth-innlogging feilet:', e);
+      alert('Kunne ikke logge inn i sikkerhetslaget: ' + (e.code || e.message || e));
+      return false;
+    }
+
     setCurrentUser(user);
     localStorage.setItem('currentUser', JSON.stringify(user));
     setShowLoginModal(false);
@@ -320,6 +352,7 @@ function App() {
     try {
       const { salt, hash } = await hashPassword(newPassword);
       await updateEmployeeFirebase(user.id, { passwordSalt: salt, passwordHash: hash, password: '' });
+      try { await updateAuthPassword(newPassword); } catch (e) { console.warn('Auth-passord ikke oppdatert:', e); }
       const updated = { ...currentUser, passwordSalt: salt, passwordHash: hash, password: '' };
       setCurrentUser(updated);
       localStorage.setItem('currentUser', JSON.stringify(updated));
@@ -333,6 +366,7 @@ function App() {
   const handleLogout = useCallback(() => {
     setCurrentUser(null);
     localStorage.removeItem('currentUser');
+    signOutUser().catch(() => {});
   }, []);
 
   const handleAddShift = useCallback(async () => {
