@@ -474,6 +474,7 @@ function App() {
 
   // Bulkvakter fra oversiktskalenderen: flera ansatte × valda datum
   const handleBulkAddShiftsFromOverview = useCallback(async (selectedCells, bulkForm) => {
+    if (!currentUser?.isAdmin) { alert('Bara admin kan legge til vakter.'); return; }
     if (!bulkForm.departmentId) {
       alert('Velg en avdeling!');
       return;
@@ -734,6 +735,7 @@ function App() {
   }, [currentUser?.isAdmin, selectedDepartment, validate]);
 
   const handleDeleteShift = useCallback(async (shiftId) => {
+    if (!currentUser?.isAdmin) { alert('Bara admin kan slette vakter.'); return; }
     const shift = shifts.find(s => s.id === shiftId);
     try {
       await deleteShiftFirebase(shiftId);

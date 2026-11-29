@@ -266,6 +266,7 @@ function OverviewCalendar({
   );
 
   const toggleCell = (dateStr, employeeId, isCtrlOrMeta) => {
+    if (!currentUser?.isAdmin) return; // bara admin får lägga till/radera vakter här
     setSelectedCells(prev => {
       const exists = prev.some(c => c.date === dateStr && c.employeeId === employeeId);
       if (exists) {
@@ -312,7 +313,7 @@ function OverviewCalendar({
               : 'Oversiktskalender (Alle)'}
           </h2>
           <div className="flex items-center gap-2">
-            {selectedCells.length > 0 && (
+            {currentUser?.isAdmin && selectedCells.length > 0 && (
               <button
                 onClick={() => {
                   setBulkForm(prev => prev.departmentId
@@ -325,7 +326,7 @@ function OverviewCalendar({
                 Ny vakt ({uniqueSelectedEmployees.length} ansatte, {uniqueSelectedDates.length} dager)
               </button>
             )}
-            {shiftsInSelectedCells.length > 0 && (
+            {currentUser?.isAdmin && shiftsInSelectedCells.length > 0 && (
               <button
                 onClick={handleBulkDelete}
                 className="px-3 py-1 bg-red-600 text-white rounded text-sm hover:bg-red-700 whitespace-nowrap"
@@ -333,7 +334,7 @@ function OverviewCalendar({
                 Slett vakter ({shiftsInSelectedCells.length})
               </button>
             )}
-            {selectedCells.length > 0 && (
+            {currentUser?.isAdmin && selectedCells.length > 0 && (
               <button
                 onClick={() => setSelectedCells([])}
                 className="px-2 py-1 bg-gray-200 rounded text-sm hover:bg-gray-300"
@@ -530,7 +531,7 @@ function OverviewCalendar({
                     return (
                       <td
                         key={dateIndex}
-                        className="p-0.5 border-r border-b h-auto relative text-[10px] cursor-pointer"
+                        className={`p-0.5 border-r border-b h-auto relative text-[10px] ${currentUser?.isAdmin ? 'cursor-pointer' : ''}`}
                         style={cellStyle}
                         onClick={(e) => toggleCell(dateStr, employee.id, e.ctrlKey || e.metaKey)}
                       >
