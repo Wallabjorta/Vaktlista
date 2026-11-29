@@ -1,58 +1,80 @@
 rules_version = '2';
 
 // Vaktlista (skiutleia) — Firestore-säkerhetsregler.
-// Appen har egen inloggningsmodell (lösenord i employees-dokumenten, isAdmin-flagga),
-// inte Firebase Auth per användare, så reglerna kan inte skilja användare åt.
-// Åtkomsten begränsas till de samlingar appen faktiskt använder.
+// Login går via Firebase Auth (email/lösenord). Cloud Function syncMyClaims sätter
+// custom claims admin/superadmin från employees-dokumentet vid varje inloggning.
+// Reglerna nedan utgår därför från request.auth.token.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Vakter: läs/skriv för appen
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    // Vakter: läs öppet (publik "Redningsmenn på jobb"-översikt utan inloggning),
+    // skriv endast av admin (custom claim satt av syncMyClaims).
     match /shifts/{shiftId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
-    // Anställda: läs/skriv (lösenord hash lagras i dokumenten; se risknotis i PR)
+    // Anställda: läs öppet (inloggningslistan behöver det). Skriv: admin, eller egen
+    // rad där ägaren inte kan röra isAdmin/isSuperadmin/email.
     match /employees/{employeeId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        signedIn() &&
+        resource.data.email == request.auth.token.email &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['isAdmin', 'isSuperadmin', 'email'])
+      );
     }
 
-    // Avdelningar: läs/skriv
+    // Avdelningar, bemanningskonfig, omsättning, grupperevent: läs öppet, skriv admin.
     match /departments/{departmentId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /staffingConfig/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /revenues/{dateId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /groupEvents/{eventId} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
-    // Användare, notiser, ledighets- och bytesförfrågningar: läs/skriv
+    // Användare, notiser, ledighets- och bytesförfrågningar: alla inloggade får skriva.
     match /users/{userId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if signedIn();
     }
     match /notifications/{notificationId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if signedIn();
     }
     match /leaveRequests/{requestId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if signedIn();
     }
     match /swapRequests/{requestId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if signedIn();
     }
 
-    // Granskningslogg: läs/skriv (appen loggar adminhandlinger klient-side)
+    // Granskningslogg: alla inloggade får skapa poster, bara admin får ändra/radera.
     match /auditLogs/{logId} {
-      allow read, write: if true;
-    }
-
-    // Grupperevent (hämtning/leverans av grupper): läs/skriv
-    match /groupEvents/{eventId} {
-      allow read, write: if true;
-    }
-
-    // Omsättning per dag och bemanningskonfiguration: läs/skriv
-    match /revenues/{dateId} {
-      allow read, write: if true;
-    }
-
-    match /staffingConfig/{docId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if signedIn();
+      allow update, delete: if isAdmin();
     }
 
     // Backup-metadata: endast Cloud Functions (Admin SDK kringgår reglerna)
