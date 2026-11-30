@@ -21,7 +21,6 @@ const ACTION_LABELS = {
 const formatTimestamp = (iso) => {
   if (!iso) return '';
   return new Date(iso).toLocaleString('no-NO', {
-    timeZone: 'Europe/Oslo',
     day: 'numeric',
     month: 'short',
     year: 'numeric',
