@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
-import { EMPLOYEE_CATEGORIES, groupByShiftCategory, SHIFTS_BY_CATEGORY } from './ShiftCalendar';
+import { EMPLOYEE_CATEGORIES, groupByShiftCategory } from './ShiftCalendar';
 import GroupBarsRow from './GroupBarsRow';
 import { subscribeToRevenues, subscribeToStaffingConfig, recommendStaffing } from '../firebase';
 import { auditShifts } from '../hooks/useWorkLawValidation';
@@ -266,7 +266,6 @@ function OverviewCalendar({
   );
 
   const toggleCell = (dateStr, employeeId, isCtrlOrMeta) => {
-    if (!currentUser?.isAdmin) return; // bara admin får lägga till/radera vakter här
     setSelectedCells(prev => {
       const exists = prev.some(c => c.date === dateStr && c.employeeId === employeeId);
       if (exists) {
@@ -313,7 +312,7 @@ function OverviewCalendar({
               : 'Oversiktskalender (Alle)'}
           </h2>
           <div className="flex items-center gap-2">
-            {currentUser?.isAdmin && selectedCells.length > 0 && (
+            {selectedCells.length > 0 && (
               <button
                 onClick={() => {
                   setBulkForm(prev => prev.departmentId
@@ -326,7 +325,7 @@ function OverviewCalendar({
                 Ny vakt ({uniqueSelectedEmployees.length} ansatte, {uniqueSelectedDates.length} dager)
               </button>
             )}
-            {currentUser?.isAdmin && shiftsInSelectedCells.length > 0 && (
+            {shiftsInSelectedCells.length > 0 && (
               <button
                 onClick={handleBulkDelete}
                 className="px-3 py-1 bg-red-600 text-white rounded text-sm hover:bg-red-700 whitespace-nowrap"
@@ -334,7 +333,7 @@ function OverviewCalendar({
                 Slett vakter ({shiftsInSelectedCells.length})
               </button>
             )}
-            {currentUser?.isAdmin && selectedCells.length > 0 && (
+            {selectedCells.length > 0 && (
               <button
                 onClick={() => setSelectedCells([])}
                 className="px-2 py-1 bg-gray-200 rounded text-sm hover:bg-gray-300"
@@ -508,7 +507,8 @@ function OverviewCalendar({
                     const month = String(date.getMonth() + 1).padStart(2, '0');
                     const day = String(date.getDate()).padStart(2, '0');
                     const dateStr = `${year}-${month}-${day}`;
-                    const shiftsForDay = SHIFTS_BY_CATEGORY(getShiftsForDateAndEmployee(dateStr, employee.id), category, deptNameById);
+                    // Alla skift för den anställda i denna kategori, oavsett avdelning
+                    const shiftsForDay = getShiftsForDateAndEmployee(dateStr, employee.id);
                     const holiday = isHoliday(dateStr);
                     const vacation = isVacation(dateStr);
                     const sunday = isSunday(date);
@@ -531,7 +531,7 @@ function OverviewCalendar({
                     return (
                       <td
                         key={dateIndex}
-                        className={`p-0.5 border-r border-b h-auto relative text-[10px] ${currentUser?.isAdmin ? 'cursor-pointer' : ''}`}
+                        className="p-0.5 border-r border-b h-auto relative text-[10px] cursor-pointer"
                         style={cellStyle}
                         onClick={(e) => toggleCell(dateStr, employee.id, e.ctrlKey || e.metaKey)}
                       >
