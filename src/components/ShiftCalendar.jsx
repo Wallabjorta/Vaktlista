@@ -67,16 +67,34 @@ const sortCategoriesForUser = (groups, currentUser) => {
   return entries;
 };
 
-// Anställda låses till sin kategori (employee.category / inferCategory) — en anställd
-// visas i exakt EN kategori. I den kategorin visas ALLA deras skift, oavsett avdelning
-// (per Bjørn 2026-11-25: annars blir det förvirrande när man byter kategori).
+// Anställda låses till sin kategori (employee.category / inferCategory) — vanliga anställda
+// visas i exakt EN kategori, och där visas ALLA deras skift oavsett avdelning (per Bjørn
+// 2026-11-25). UNDANTAG: Extra och Admin "hoppar in" även i de kategorier där de har vakter
+// i perioden — annars syns inte deras vakter där de faktiskt jobbar.
 export const groupByShiftCategory = (employeeList, allShifts, allDepartments, firstDate, lastDate) => {
+  const deptNameById = new Map((allDepartments || []).filter(Boolean).map(d => [d.id, d.name || d.id]));
+  const catsByEmp = new Map(); // employeeId -> Set(kategorier från skift i perioden)
+  for (const shift of allShifts || []) {
+    if (!shift.date || shift.date < firstDate || shift.date > lastDate) continue;
+    const cat = deptNameToCategory(deptNameById.get(shift.departmentId));
+    if (!cat) continue;
+    const k = String(shift.employeeId);
+    if (!catsByEmp.has(k)) catsByEmp.set(k, new Set());
+    catsByEmp.get(k).add(cat);
+  }
   const groups = new Map();
   for (const category of EMPLOYEE_CATEGORIES) groups.set(category, []);
   for (const employee of employeeList || []) {
     const base = inferCategory(employee);
     if (!groups.has(base)) groups.set(base, []);
     groups.get(base).push(employee);
+    if (base === 'Ekstra' || base === 'Admin') {
+      for (const cat of catsByEmp.get(String(employee.id)) || []) {
+        if (cat !== base && groups.has(cat) && !groups.get(cat).includes(employee)) {
+          groups.get(cat).push(employee);
+        }
+      }
+    }
   }
   return [...groups.entries()].filter(([, emps]) => emps.length > 0);
 };
