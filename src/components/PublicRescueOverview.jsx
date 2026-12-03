@@ -53,8 +53,8 @@ function PublicRescueOverview({ employees = [], shifts = [], departments = [] })
   const ost = rows.filter(r => r.side === 'Øst');
   const heis = rows.filter(r => r.side === 'Heis');
 
-  // Neste 7 dager (fra i morgen) for den lille ukekalenderen
-  const weekDays = Array.from({ length: 7 }, (_, i) => {
+  // Neste 10 dager (fra i morgen) for den lille forhåndsvisningen
+  const weekDays = Array.from({ length: 10 }, (_, i) => {
     const d = new Date(todayStr + 'T00:00:00');
     d.setDate(d.getDate() + 1 + i);
     return { dateStr: toDateStr(d), label: d.toLocaleDateString('no-NO', { weekday: 'short' }), dayNum: d.getDate(), rows: null };
@@ -98,9 +98,9 @@ function PublicRescueOverview({ employees = [], shifts = [], departments = [] })
         <p className="text-sm text-gray-500 mt-2 italic">Ingen redningsmenn er satt på vakt i dag.</p>
       )}
 
-      {/* To små ukekalendere: én for Vest, én for Øst */}
+      {/* Små kalenderpreviews: én for Vest, én for Øst, én for Heis */}
       <div className="mt-4 border-t pt-3">
-        <h3 className="text-sm font-semibold text-gray-700 mb-2">🗓️ Redningsmenn på jobb — neste 7 dager</h3>
+        <h3 className="text-sm font-semibold text-gray-700 mb-2">🗓️ Redningsmenn på jobb — neste 10 dager</h3>
         <div className="flex gap-3 flex-wrap">
           {['Vest', 'Øst', 'Heis'].map(side => {
             const color = side === 'Vest' ? '#3B82F6' : side === 'Øst' ? '#16A34A' : '#F59E0B';
@@ -110,7 +110,7 @@ function PublicRescueOverview({ employees = [], shifts = [], departments = [] })
             return (
               <div key={side} className="flex-1 min-w-[280px] border rounded-lg p-2" style={{ borderColor: color }}>
                 <div className={`text-sm font-bold mb-2 ${textColor}`}>
-                  {side} — neste 7 dager <span className="font-semibold">({inWeek} redningsmenn i uken)</span>
+                  {side} — neste 10 dager <span className="font-semibold">({inWeek} redningsmenn i perioden)</span>
                 </div>
                 <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))' }}>
                   {weekRows.map(day => (
