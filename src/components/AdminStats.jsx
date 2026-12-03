@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { EMPLOYEE_CATEGORIES } from './ShiftCalendar';
+import { EMPLOYEE_CATEGORIES, deptNameToCategory } from './ShiftCalendar';
 
 const inferCategory = (employee) => {
   if (employee.category && EMPLOYEE_CATEGORIES.includes(employee.category)) {
@@ -217,6 +217,33 @@ function AdminStats({ employees, shifts, holidays, departments }) {
 
   const totalStats = calculateTotalStats();
 
+  // Summering av planlagte timer per avdeling (med kategori) for valgt periode
+  const departmentSummary = (() => {
+    const byDept = new Map();
+    periodShifts.forEach(shift => {
+      const dept = departments.find(d => d.id === shift.departmentId);
+      const deptName = dept?.name || shift.departmentId || 'Ukjent';
+      const lower = deptName.toLowerCase();
+      let mins;
+      if (lower === 'ferie') mins = 8 * 60;
+      else mins = minutesBetween(shift.startTime, shift.endTime) - (lower === 'fri' ? 0 : 30);
+      const cur = byDept.get(deptName) || {
+        name: deptName,
+        color: dept?.color || '#ccc',
+        category: deptNameToCategory(deptName) || '—',
+        shifts: 0,
+        minutes: 0
+      };
+      cur.shifts += 1;
+      cur.minutes += mins;
+      byDept.set(deptName, cur);
+    });
+    const rows = [...byDept.values()].sort((a, b) => b.minutes - a.minutes);
+    const totalMinutes = rows.reduce((sum, r) => sum + r.minutes, 0);
+    const totalShifts = rows.reduce((sum, r) => sum + r.shifts, 0);
+    return { rows, totalMinutes, totalShifts };
+  })();
+
   const contractInfo = (employee) => {
     let contractHours = Number(employee.contractHours) || 0;
     const percent = Number(employee.contractPercent) || 0;
@@ -370,6 +397,54 @@ function AdminStats({ employees, shifts, holidays, departments }) {
         <div className="bg-red-50 p-4 rounded-lg border">
           <div className="text-2xl font-bold text-red-600">{totalStats.totalHolidays}</div>
           <div className="text-sm text-gray-600">Totalt antall helligdager</div>
+        </div>
+      </div>
+
+      {/* Summering av planlagte timer per avdeling/kategori */}
+      <div className="mb-6 border rounded-lg p-4 bg-gray-50">
+        <h3 className="text-sm font-semibold text-gray-700 mb-1">
+          Planlagte timer per avdeling — {periodLabel}
+        </h3>
+        <p className="text-xs text-gray-500 mb-3">
+          {departmentSummary.totalShifts} vakter, totalt {formatHours(departmentSummary.totalMinutes)}
+        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="border-b bg-white text-left">
+                <th className="p-2 text-xs font-medium text-gray-700">Avdeling</th>
+                <th className="p-2 text-xs font-medium text-gray-700">Kategori</th>
+                <th className="p-2 text-xs font-medium text-gray-700 text-right">Vakter</th>
+                <th className="p-2 text-xs font-medium text-gray-700 text-right">Timer</th>
+                <th className="p-2 text-xs font-medium text-gray-700 text-right">Andel</th>
+              </tr>
+            </thead>
+            <tbody>
+              {departmentSummary.rows.map(row => (
+                <tr key={row.name} className="border-b last:border-b-0 bg-white">
+                  <td className="p-2">
+                    <span
+                      className="inline-block w-2.5 h-2.5 rounded-full mr-2 align-middle"
+                      style={{ backgroundColor: row.color }}
+                    />
+                    <span className="text-sm font-medium text-gray-800">{row.name}</span>
+                  </td>
+                  <td className="p-2 text-sm text-gray-600">{row.category}</td>
+                  <td className="p-2 text-sm text-gray-700 text-right">{row.shifts}</td>
+                  <td className="p-2 text-sm text-gray-700 text-right">{formatHours(row.minutes)}</td>
+                  <td className="p-2 text-sm text-gray-500 text-right">
+                    {departmentSummary.totalMinutes ? `${((row.minutes / departmentSummary.totalMinutes) * 100).toFixed(1).replace('.', ',')} %` : '–'}
+                  </td>
+                </tr>
+              ))}
+              <tr className="border-t-2 border-gray-300 bg-gray-100 font-semibold">
+                <td className="p-2 text-sm text-gray-800" colSpan={2}>Totalt</td>
+                <td className="p-2 text-sm text-gray-800 text-right">{departmentSummary.totalShifts}</td>
+                <td className="p-2 text-sm text-gray-800 text-right">{formatHours(departmentSummary.totalMinutes)}</td>
+                <td className="p-2 text-sm text-gray-500 text-right">100 %</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
 
