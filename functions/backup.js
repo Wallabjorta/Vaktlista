@@ -53,8 +53,13 @@ const runBackup = async () => {
   let totalDocs = 0;
   const files = [];
 
+  // Les hver samling én gang og gjenbruk snapshot-ene til CSV-en —
+  // tidligere ble shifts/employees/departments lest på nytt under CSV,
+  // noe som doblet antall Firestore-reads i den nattlige backupen.
+  const snapshots = {};
   for (const collectionName of BACKUP_COLLECTIONS) {
     const snapshot = await firestore.collection(collectionName).get();
+    snapshots[collectionName] = snapshot;
     const docs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     totalDocs += docs.length;
 
@@ -68,14 +73,10 @@ const runBackup = async () => {
     logger.info(`Backup: ${collectionName} (${docs.length} dokumenter)`);
   }
 
-  const shiftsSnapshot = await firestore.collection('shifts').get();
-  const employeesSnapshot = await firestore.collection('employees').get();
-  const departmentsSnapshot = await firestore.collection('departments').get();
+  const employees = snapshots['employees'].docs.map(d => ({ id: d.id, ...d.data() }));
+  const departments = snapshots['departments'].docs.map(d => ({ id: d.id, ...d.data() }));
 
-  const employees = employeesSnapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-  const departments = departmentsSnapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-
-  const shiftRows = shiftsSnapshot.docs
+  const shiftRows = snapshots['shifts'].docs
     .map(d => ({ id: d.id, ...d.data() }))
     .map(s => ({
       Dato: s.date || '',
