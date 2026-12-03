@@ -5,6 +5,7 @@ const toDateStr = (d) =>
 
 const sideOfDeptName = (name) => {
   const n = (name || '').toLowerCase();
+  if (n.includes('heis')) return 'Heis';
   if (n.includes('vest')) return 'Vest';
   if (n.includes('øst') || n.includes('ost')) return 'Øst';
   return null;
@@ -21,7 +22,7 @@ function PublicRescueOverview({ employees = [], shifts = [], departments = [] })
   });
   const deptNameById = new Map((departments || []).filter(Boolean).map(d => [d.id, d.name || '']));
 
-  // Redningsmenn på jobb for en gitt dato (kun skiutleie Vest/Øst)
+  // Redningsmenn på jobb for en gitt dato (skiutleie Vest/Øst + heis-vakt)
   const rescueRowsForDate = (dateStr) =>
     (shifts || [])
       .filter(s => s.date === dateStr)
@@ -50,9 +51,10 @@ function PublicRescueOverview({ employees = [], shifts = [], departments = [] })
 
   const vest = rows.filter(r => r.side === 'Vest');
   const ost = rows.filter(r => r.side === 'Øst');
+  const heis = rows.filter(r => r.side === 'Heis');
 
-  // Neste 7 dager (fra i morgen) for den lille ukekalenderen
-  const weekDays = Array.from({ length: 7 }, (_, i) => {
+  // Neste 10 dager (fra i morgen) for den lille forhåndsvisningen
+  const weekDays = Array.from({ length: 10 }, (_, i) => {
     const d = new Date(todayStr + 'T00:00:00');
     d.setDate(d.getDate() + 1 + i);
     return { dateStr: toDateStr(d), label: d.toLocaleDateString('no-NO', { weekday: 'short' }), dayNum: d.getDate(), rows: null };
@@ -90,24 +92,25 @@ function PublicRescueOverview({ employees = [], shifts = [], departments = [] })
       <div className="flex gap-3 flex-wrap">
         <SideColumn title="Skiutleie Vest" items={vest} color="#3B82F6" />
         <SideColumn title="Skiutleie Øst" items={ost} color="#10B981" />
+        <SideColumn title="Heis" items={heis} color="#F59E0B" />
       </div>
       {rows.length === 0 && (
         <p className="text-sm text-gray-500 mt-2 italic">Ingen redningsmenn er satt på vakt i dag.</p>
       )}
 
-      {/* To små ukekalendere: én for Vest, én for Øst */}
+      {/* Små kalenderpreviews: én for Vest, én for Øst, én for Heis */}
       <div className="mt-4 border-t pt-3">
-        <h3 className="text-sm font-semibold text-gray-700 mb-2">🗓️ Redningsmenn på jobb — neste 7 dager</h3>
+        <h3 className="text-sm font-semibold text-gray-700 mb-2">🗓️ Redningsmenn på jobb — neste 10 dager</h3>
         <div className="flex gap-3 flex-wrap">
-          {['Vest', 'Øst'].map(side => {
-            const color = side === 'Vest' ? '#3B82F6' : '#16A34A';
-            const textColor = side === 'Vest' ? 'text-blue-600' : 'text-green-700';
+          {['Vest', 'Øst', 'Heis'].map(side => {
+            const color = side === 'Vest' ? '#3B82F6' : side === 'Øst' ? '#16A34A' : '#F59E0B';
+            const textColor = side === 'Vest' ? 'text-blue-600' : side === 'Øst' ? 'text-green-700' : 'text-amber-600';
             const weekRows = weekDays.map(d => ({ ...d, rows: rescueRowsForDate(d.dateStr).filter(r => r.side === side) }));
             const inWeek = new Set(weekRows.flatMap(d => d.rows.map(r => r.name))).size;
             return (
               <div key={side} className="flex-1 min-w-[280px] border rounded-lg p-2" style={{ borderColor: color }}>
                 <div className={`text-sm font-bold mb-2 ${textColor}`}>
-                  {side} — neste 7 dager <span className="font-semibold">({inWeek} redningsmenn i uken)</span>
+                  {side} — neste 10 dager <span className="font-semibold">({inWeek} redningsmenn i perioden)</span>
                 </div>
                 <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))' }}>
                   {weekRows.map(day => (
