@@ -75,6 +75,7 @@ function AdminStats({ employees, shifts, holidays, departments }) {
   const [periodMode, setPeriodMode] = useState('all');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
 
   const getRange = () => {
     if (periodMode === 'month') return monthBounds(0);
@@ -244,6 +245,24 @@ function AdminStats({ employees, shifts, holidays, departments }) {
     return { rows, totalMinutes, totalShifts };
   })();
 
+  // Kategorifilter for avdelingssummeringen (f.eks. «Skiutleie Øst» i desember)
+  const filterCategory = categoryFilter === 'other' ? '—' : categoryFilter;
+  const visibleSummaryRows = categoryFilter === 'all'
+    ? departmentSummary.rows
+    : departmentSummary.rows.filter(r => r.category === filterCategory);
+  const summaryTotalMinutes = visibleSummaryRows.reduce((sum, r) => sum + r.minutes, 0);
+  const summaryTotalShifts = visibleSummaryRows.reduce((sum, r) => sum + r.shifts, 0);
+  const summaryDays = new Set(
+    periodShifts
+      .filter(s => {
+        if (categoryFilter === 'all') return true;
+        const name = departments.find(d => d.id === s.departmentId)?.name || s.departmentId || '';
+        return (deptNameToCategory(name) || '—') === filterCategory;
+      })
+      .map(s => s.date)
+  ).size;
+  const categoryFilterLabel = categoryFilter === 'all' ? 'Alle kategorier' : categoryFilter === 'other' ? 'Annet (heis/fri/ferie)' : categoryFilter;
+
   const contractInfo = (employee) => {
     let contractHours = Number(employee.contractHours) || 0;
     const percent = Number(employee.contractPercent) || 0;
@@ -381,10 +400,14 @@ function AdminStats({ employees, shifts, holidays, departments }) {
       </div>
 
       {/* Total oversikt */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
         <div className="bg-blue-50 p-4 rounded-lg border">
           <div className="text-2xl font-bold text-blue-600">{totalStats.totalShifts}</div>
           <div className="text-sm text-gray-600">Totalt antall vakter</div>
+        </div>
+        <div className="bg-indigo-50 p-4 rounded-lg border">
+          <div className="text-2xl font-bold text-indigo-600">{formatHours(totalStats.totalMinutes)}</div>
+          <div className="text-sm text-gray-600">Totalt antall timer</div>
         </div>
         <div className="bg-green-50 p-4 rounded-lg border">
           <div className="text-2xl font-bold text-green-600">{totalStats.totalDays}</div>
@@ -402,11 +425,30 @@ function AdminStats({ employees, shifts, holidays, departments }) {
 
       {/* Summering av planlagte timer per avdeling/kategori */}
       <div className="mb-6 border rounded-lg p-4 bg-gray-50">
-        <h3 className="text-sm font-semibold text-gray-700 mb-1">
-          Planlagte timer per avdeling — {periodLabel}
-        </h3>
+        <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
+          <h3 className="text-sm font-semibold text-gray-700">
+            Planlagte timer per avdeling — {periodLabel}
+            {categoryFilter !== 'all' && ` — ${categoryFilterLabel}`}
+          </h3>
+          <label className="text-sm text-gray-600">
+            Kategori:
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="ml-1 px-2 py-1 border rounded text-sm bg-white"
+            >
+              <option value="all">Alle kategorier</option>
+              {EMPLOYEE_CATEGORIES.map(c => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+              {departmentSummary.rows.some(r => r.category === '—') && (
+                <option value="other">Annet (heis/fri/ferie)</option>
+              )}
+            </select>
+          </label>
+        </div>
         <p className="text-xs text-gray-500 mb-3">
-          {departmentSummary.totalShifts} vakter, totalt {formatHours(departmentSummary.totalMinutes)}
+          {summaryTotalShifts} vakter, totalt {formatHours(summaryTotalMinutes)} over {summaryDays} {summaryDays === 1 ? 'dag' : 'dager'}
         </p>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
@@ -420,7 +462,7 @@ function AdminStats({ employees, shifts, holidays, departments }) {
               </tr>
             </thead>
             <tbody>
-              {departmentSummary.rows.map(row => (
+              {visibleSummaryRows.map(row => (
                 <tr key={row.name} className="border-b last:border-b-0 bg-white">
                   <td className="p-2">
                     <span
@@ -433,14 +475,21 @@ function AdminStats({ employees, shifts, holidays, departments }) {
                   <td className="p-2 text-sm text-gray-700 text-right">{row.shifts}</td>
                   <td className="p-2 text-sm text-gray-700 text-right">{formatHours(row.minutes)}</td>
                   <td className="p-2 text-sm text-gray-500 text-right">
-                    {departmentSummary.totalMinutes ? `${((row.minutes / departmentSummary.totalMinutes) * 100).toFixed(1).replace('.', ',')} %` : '–'}
+                    {summaryTotalMinutes ? `${((row.minutes / summaryTotalMinutes) * 100).toFixed(1).replace('.', ',')} %` : '–'}
                   </td>
                 </tr>
               ))}
+              {visibleSummaryRows.length === 0 && (
+                <tr className="bg-white">
+                  <td className="p-2 text-sm text-gray-400 italic" colSpan={5}>
+                    Ingen vakter i denne kategorien for valgt periode.
+                  </td>
+                </tr>
+              )}
               <tr className="border-t-2 border-gray-300 bg-gray-100 font-semibold">
                 <td className="p-2 text-sm text-gray-800" colSpan={2}>Totalt</td>
-                <td className="p-2 text-sm text-gray-800 text-right">{departmentSummary.totalShifts}</td>
-                <td className="p-2 text-sm text-gray-800 text-right">{formatHours(departmentSummary.totalMinutes)}</td>
+                <td className="p-2 text-sm text-gray-800 text-right">{summaryTotalShifts}</td>
+                <td className="p-2 text-sm text-gray-800 text-right">{formatHours(summaryTotalMinutes)}</td>
                 <td className="p-2 text-sm text-gray-500 text-right">100 %</td>
               </tr>
             </tbody>
