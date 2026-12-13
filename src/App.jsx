@@ -158,6 +158,7 @@ function App() {
   const [showDepartmentModal, setShowDepartmentModal] = useState(false);
   const [showShiftTemplateModal, setShowShiftTemplateModal] = useState(false);
   const [showRescueOverview, setShowRescueOverview] = useState(false); // skjult som standard når innlogget
+  const [showStats, setShowStats] = useState(true); // statistikkpanel synlig som standard for admin
   const [showLeaveRequestModal, setShowLeaveRequestModal] = useState(false);
   const [showGroupEventModal, setShowGroupEventModal] = useState(false);
   const [groupEventToEdit, setGroupEventToEdit] = useState(null);
@@ -1217,12 +1218,23 @@ function App() {
 
       {currentUser?.isAdmin && (
         <div className="mt-6">
-          <AdminStats
-            employees={employees}
-            shifts={shifts}
-            holidays={holidays}
-            departments={departments}
-          />
+          <div className="flex justify-end mb-1">
+            <button
+              onClick={() => setShowStats(v => !v)}
+              className="px-2.5 py-1 text-xs font-medium bg-blue-50 text-blue-700 border border-blue-300 rounded-full shadow-sm hover:bg-blue-100"
+              title="Vis/skjul statistikk"
+            >
+              📊 {showStats ? 'Skjul statistikk ▲' : 'Vis statistikk ▼'}
+            </button>
+          </div>
+          {showStats && (
+            <AdminStats
+              employees={employees}
+              shifts={shifts}
+              holidays={holidays}
+              departments={departments}
+            />
+          )}
         </div>
       )}
       {currentUser?.isSuperadmin && (
