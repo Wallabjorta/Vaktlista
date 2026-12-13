@@ -139,8 +139,7 @@ export const ical = onRequest({
     // iCal specific headers
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="vaktlista.ics"');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Cache-Control', 'public, max-age=300'); // 5 min cache — varje polning läste annars ALLA skift från Firestore
     res.setHeader('Expires', '0');
     
     res.status(200).send(icalContent);
@@ -190,8 +189,7 @@ export const icalEmployee = onRequest({
     // iCal specific headers
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Cache-Control', 'public, max-age=300'); // 5 min cache — varje polning läste annars ALLA skift från Firestore
     res.setHeader('Expires', '0');
     
     res.status(200).send(icalContent);

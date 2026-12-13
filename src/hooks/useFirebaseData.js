@@ -135,11 +135,15 @@ export default function useFirebaseData({ shiftsUntil = null } = {}) {
   // Dynamiskt lasningsfönster: minst 92 dagar framåt, men alltid så långt
   // fram som kalendern visar (32 veckor från aktuellt navigeringsdatum),
   // så vaktposter och fri langt fram i tid alltid laddas in.
+  // STatiskt, brett fönster per montering: om fönstret ändrades vid varje navigering
+  // skulle onSnapshot-prenumerationen läggas ner och byggas upp igen med nytt
+  // query-intervall — varje nytt intervall är en cache-miss och läser hela
+  // fönstret från servern igen (detta var huvudorsaken till miljonläsningarna).
   const windowEnd = useMemo(() => {
-    const fallback = shiftsWindowEnd();
-    if (!shiftsUntil) return fallback;
-    return shiftsUntil > fallback ? shiftsUntil : fallback;
-  }, [shiftsUntil]);
+    const d = new Date();
+    d.setDate(d.getDate() + 400); // täcker hela säsongen + marginal, räcker för 32-veckorsvyn
+    return d.toISOString().split('T')[0];
+  }, []); // medvetet tom beroendelista — fönstret ska INTE ändras vid navigering
 
   // Set up realtime subscriptions
   useEffect(() => {
