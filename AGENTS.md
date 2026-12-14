@@ -43,6 +43,7 @@ Webbapp för vaktlistor/schema för ett skidanläggningens personal (norwegiska 
 - I varje session: föreslå för användaren vilket flow som passar den aktuella ändringen.
 
 ## Aktuellt läge
+*(Uppdatering: #120 mergades innan 💬-fixen — denna PR flyttar 💬 från absolute hörnet till inline i tidsraden.)*
 *(Senast uppdaterad av agent: 2026-11-25, mindre stök i kalendern: kommentar på vakt visar nu bara en liten 💬-indikator i cellen (hela kommentaren i tooltip/klick-detalj), och '+ Legg til'-knappen visas bara i TOMMA celler (ej under befintliga vakter — pennan redigerar). `npm run build` OK.)*
 *(Senast uppdaterad av agent: 2026-11-25, ISO-veckenummer-fix: appens getWeekNumber gav off-by-one (2027-01-04 visades som uke 2). Ny delad src/utils/weekNumber.js med korrekt ISO 8601 (getISOWeekNumber), används nu i ShiftCalendar, OverviewCalendar och GroupOverviewCalendar. Verifierat: 2026-12-28 = uke 53, 2027-01-04 = uke 1, 2027-01-11 = uke 2. `npm run build` OK.)*
 *(Senast uppdaterad av agent: 2026-11-25, tidszon-bug en dag fore tidigt: toISOString() pa lokala Date-objekt gav garsdagens datum i norsk tid (UTC+1/+2), sarskilt 00:00-02:00. Ny src/utils/dates.js (toLocalYMD/parseLocalYMD); alla toISOString-split i App.jsx (4 st) + useFirebaseData.js + Date-parsing i permission-loopen ersatta. Verifierat TZ=Europe/Oslo: 08.12 00:30 lokal -> gammal kod 07.12, ny kod 08.12. Grupperevent-kedjan ar strangbaserad och var korrekt. `npm run build` OK.)*

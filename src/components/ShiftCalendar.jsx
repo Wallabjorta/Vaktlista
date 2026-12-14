@@ -360,8 +360,8 @@ function ShiftCalendar({
                                   style={{ backgroundColor: deptColor }}
                                   title={`${shift.startTime}-${shift.endTime} (${deptName})${shift.comment ? `: ${shift.comment}` : ''}${currentUser?.isSuperadmin && shift.autoFilled ? ' (auto-utfylt)' : ''}`}
                                 >
-                                  <div 
-                                    className="truncate text-center cursor-pointer"
+                                  <div
+                                    className="flex items-center justify-center gap-1 truncate cursor-pointer"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       e.preventDefault();
@@ -372,7 +372,10 @@ function ShiftCalendar({
                                       });
                                     }}
                                   >
-                                    {deptName === 'Fri' ? 'Fri' : deptName === 'Ferie' ? 'Ferie' : `${shift.startTime}-${shift.endTime}`}
+                                    <span className="truncate">
+                                      {deptName === 'Fri' ? 'Fri' : deptName === 'Ferie' ? 'Ferie' : `${shift.startTime}-${shift.endTime}`}
+                                    </span>
+                                    {shift.comment && <span className="shrink-0 text-[10px]" title={shift.comment}>💬</span>}
                                   </div>
                                   {currentUser?.isAdmin && (
                                     <button
@@ -387,9 +390,7 @@ function ShiftCalendar({
                                       ✎
                                     </button>
                                   )}
-                                  {shift.comment && (
-                                    <span className="absolute bottom-0.5 right-1 text-[9px] opacity-90" title={shift.comment}>💬</span>
-                                  )}
+
                                 </div>
                               );
                             })}
