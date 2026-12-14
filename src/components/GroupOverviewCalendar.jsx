@@ -1,3 +1,4 @@
+import { getISOWeekNumber } from '../utils/weekNumber';
 import React, { useState, useEffect, useMemo } from 'react';
 import { subscribeToGroupEvents } from '../firebase';
 
@@ -22,14 +23,7 @@ const formatDateTime = (dateStr, time) => {
   return time ? `${date} kl. ${time}` : date;
 };
 
-const getWeekNumber = (date) => {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7);
-  const week1 = new Date(d.getFullYear(), 0, 4);
-  week1.setHours(0, 0, 0, 0);
-  return 1 + Math.round(((d - week1) / 86400000 + 3) / 7);
-};
+const getWeekNumber = getISOWeekNumber;
 
 /**
  * 3-måneders gruppeoversikt: én rad per grupperevent med farget bar
