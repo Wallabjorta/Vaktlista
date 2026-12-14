@@ -1,6 +1,7 @@
 // Custom hook for managing Firebase data in React components
 // Usage: const { employees, shifts, departments, loading, error, addEmployee, addShift, addDepartment, ... } = useFirebaseData();
 
+import { toLocalYMD } from '../utils/dates';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   getEmployees,
@@ -47,7 +48,7 @@ const shiftsWindowStart = () => {
 const shiftsWindowEnd = () => {
   const d = new Date();
   d.setDate(d.getDate() + 92);
-  return d.toISOString().split('T')[0];
+  return toLocalYMD(d);
 };
 
 export default function useFirebaseData({ shiftsUntil = null } = {}) {
