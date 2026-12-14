@@ -388,27 +388,12 @@ function ShiftCalendar({
                                     </button>
                                   )}
                                   {shift.comment && (
-                                    <div
-                                      className="text-xs opacity-80 truncate mt-0.5"
-                                      style={{ color: 'rgba(255,255,255,0.9)' }}
-                                      title={shift.comment}
-                                    >
-                                      {shortenComment(shift.comment)}
-                                    </div>
+                                    <span className="absolute bottom-0.5 right-1 text-[9px] opacity-90" title={shift.comment}>💬</span>
                                   )}
                                 </div>
                               );
                             })}
                           </div>
-                          {currentUser?.isAdmin && (
-                            <button
-                              onClick={() => onAddShift(employee.id, dateStr, selectedDepartment)}
-                              className="text-xs text-blue-600 hover:text-blue-800 p-0.5 w-full text-left"
-                              title="Legg til"
-                            >
-                              + Legg til
-                            </button>
-                          )}
                         </>
                       ) : (
                         <>
