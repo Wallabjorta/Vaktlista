@@ -1,3 +1,4 @@
+import { toLocalYMD, parseLocalYMD } from './utils/dates';
 import { useState, useEffect, useCallback } from 'react';
 import ShiftCalendar from './components/ShiftCalendar';
 import OverviewCalendar from './components/OverviewCalendar';
@@ -176,7 +177,7 @@ function App() {
   const [newShift, setNewShift] = useState({
     employeeId: "",
     departmentId: "",
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalYMD(new Date()),
     startTime: DEFAULT_SHIFT_TIMES.start,
     endTime: DEFAULT_SHIFT_TIMES.end,
     comment: ""
@@ -378,7 +379,7 @@ function App() {
       setNewShift({
         employeeId: "",
         departmentId: selectedDepartment || "",
-        date: new Date().toISOString().split('T')[0],
+        date: toLocalYMD(new Date()),
         startTime: DEFAULT_SHIFT_TIMES.start,
         endTime: DEFAULT_SHIFT_TIMES.end,
         comment: ""
@@ -457,7 +458,7 @@ function App() {
       setNewShift(prev => ({
         ...prev,
         employeeId: "",
-        date: new Date().toISOString().split('T')[0],
+        date: toLocalYMD(new Date()),
         startTime: DEFAULT_SHIFT_TIMES.start,
         endTime: DEFAULT_SHIFT_TIMES.end,
         comment: ""
@@ -654,10 +655,10 @@ function App() {
         });
 
         if (request && request.date) {
-          const start = new Date(request.date + 'T00:00:00');
-          const end = new Date((request.endDate || request.date) + 'T00:00:00');
+          const start = parseLocalYMD(request.date);
+          const end = parseLocalYMD(request.endDate || request.date);
           for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-            const dateStr = d.toISOString().split('T')[0];
+            const dateStr = toLocalYMD(d);
             const hasExistingShift = shifts.some(shift =>
               shift.date === dateStr &&
               String(shift.employeeId) === String(request.employeeId)
@@ -1044,7 +1045,7 @@ function App() {
                       setNewShift({
                         employeeId: "",
                         departmentId: selectedDepartment || "",
-                        date: new Date().toISOString().split('T')[0],
+                        date: toLocalYMD(new Date()),
                         startTime: DEFAULT_SHIFT_TIMES.start,
                         endTime: DEFAULT_SHIFT_TIMES.end
                       });
