@@ -1021,33 +1021,59 @@ export const approveSwapRequest = async (requestId, adminId) => {
       throw new Error("Swap request already processed");
     }
     
-    const { employeeId, originalDate, targetEmployeeId, targetDate, targetEmployeeName, employeeName, departmentId } = request;
-    
-    const batch = writeBatch(db);
-    
-    const originalShiftQuery = query(
+    const { employeeId, originalDate, targetEmployeeId, targetDate, targetEmployeeName, employeeName } = request;
+
+    // Et bytte skal UTVEKSLE vaktene mellom de to — ikke bare flytte den ene:
+    // person 1 mister sin vakt på originalDate og får person 2s vakt på targetDate,
+    // person 2 mister sin vakt på targetDate og får person 1s vakt på originalDate.
+    const originalShiftSnapshot = await getDocs(query(
       shiftsCollection,
       where("employeeId", "==", employeeId),
       where("date", "==", originalDate)
-    );
-    const originalShiftSnapshot = await getDocs(originalShiftQuery);
-    
-    if (!originalShiftSnapshot.empty) {
-      const originalShiftDoc = originalShiftSnapshot.docs[0];
-      const originalShiftData = originalShiftDoc.data();
-      
-      batch.delete(originalShiftDoc.ref);
-      
-      const newShiftRef = doc(shiftsCollection);
-      batch.set(newShiftRef, {
-        ...originalShiftData,
-        id: newShiftRef.id,
-        employeeId: targetEmployeeId,
-        employeeName: targetEmployeeName || "Ukjent",
+    ));
+    const targetShiftSnapshot = await getDocs(query(
+      shiftsCollection,
+      where("employeeId", "==", targetEmployeeId),
+      where("date", "==", targetDate)
+    ));
+
+    if (originalShiftSnapshot.empty) {
+      throw new Error(`Ingen vakt funnet for ${employeeName || 'ansatt'} på ${originalDate} — kan ikke bytte.`);
+    }
+    if (targetShiftSnapshot.empty) {
+      throw new Error(`Ingen vakt funnet for ${targetEmployeeName || 'valgt ansatt'} på ${targetDate} — kan ikke bytte.`);
+    }
+
+    const batch = writeBatch(db);
+
+    // Person 1 får person 2s vakt(er) på targetDate (person 2s egen vakt på targetDate slettes)
+    for (const targetShiftDoc of targetShiftSnapshot.docs) {
+      const targetShiftData = targetShiftDoc.data();
+      batch.delete(targetShiftDoc.ref);
+      const newForRequesterRef = doc(shiftsCollection);
+      batch.set(newForRequesterRef, {
+        ...targetShiftData,
+        id: newForRequesterRef.id,
+        employeeId,
+        employeeName: employeeName || "Ukjent",
         date: targetDate
       });
     }
-    
+
+    // Person 2 får person 1s vakt(er) på originalDate (person 1s egen vakt på originalDate slettes)
+    for (const originalShiftDoc of originalShiftSnapshot.docs) {
+      const originalShiftData = originalShiftDoc.data();
+      batch.delete(originalShiftDoc.ref);
+      const newForTargetRef = doc(shiftsCollection);
+      batch.set(newForTargetRef, {
+        ...originalShiftData,
+        id: newForTargetRef.id,
+        employeeId: targetEmployeeId,
+        employeeName: targetEmployeeName || "Ukjent",
+        date: originalDate
+      });
+    }
+
     batch.update(requestDoc, {
       status: "approved",
       updatedAt: new Date().toISOString(),
