@@ -164,6 +164,14 @@ function App() {
   const [showGroupEventModal, setShowGroupEventModal] = useState(false);
   const [groupEventToEdit, setGroupEventToEdit] = useState(null);
   const [showOverviewCalendar, setShowOverviewCalendar] = useState(false);
+  // Mobil (<768px): framsidan visar 3-månedersöversikten (OverviewCalendar) istället för veckokalendern
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e) => setIsMobile(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const [showGroupOverview, setShowGroupOverview] = useState(false);
   const [autoFillDates, setAutoFillDates] = useState(null);
   const [savingAutoFill, setSavingAutoFill] = useState(false);
@@ -1102,6 +1110,28 @@ function App() {
         </div>
         {currentUser && (
           <>
+            {isMobile ? (
+            <OverviewCalendar
+              employees={employees.filter(employee => !selectedDepartment || employee.deptIds?.includes(selectedDepartment))}
+              shifts={shifts}
+              departments={departments}
+              shiftTemplates={shiftTemplates}
+              holidays={holidays}
+              vacations={VACATIONS}
+              selectedDepartment={selectedDepartment}
+              currentDate={currentDate}
+              onBulkAddShifts={handleBulkAddShiftsFromOverview}
+              onDeleteShift={handleDeleteShift}
+              onClose={() => {}}
+              currentUser={currentUser}
+              onAddGroupEvent={() => setShowGroupEventModal(true)}
+              onEditGroupEvent={(ev) => { setGroupEventToEdit(ev); setShowGroupEventModal(true); }}
+              onDeleteGroupEvent={handleDeleteGroupEvent}
+              onShowGroupOverview={() => setShowGroupOverview(true)}
+              onAutoFill={(dates) => setAutoFillDates(dates)}
+              embedded
+            />
+            ) : (
             <ShiftCalendar
               employees={employees.filter(employee => !selectedDepartment || employee.deptIds?.includes(selectedDepartment))}
               shifts={shifts}
@@ -1133,13 +1163,16 @@ function App() {
               onDeleteGroupEvent={handleDeleteGroupEvent}
               onShowGroupOverview={() => setShowGroupOverview(true)}
             />
+            )}
             <div className="flex items-center gap-2 my-2 flex-wrap">
+              {!isMobile && (
               <button
                 onClick={() => setShowOverviewCalendar(true)}
                 className="px-3 py-1 bg-purple-600 text-white rounded border border-purple-600 hover:bg-purple-700 text-sm"
               >
                 3-måneders oversikt
               </button>
+              )}
               <span className="text-sm text-gray-600">Sorter:</span>
               <select
                 value={employeeSort}

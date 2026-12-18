@@ -60,7 +60,8 @@ function OverviewCalendar({
   onEditGroupEvent,
   onDeleteGroupEvent,
   onShowGroupOverview,
-  onAutoFill
+  onAutoFill,
+  embedded = false
 }) {
   // Local date state for navigation (må ligga före getDates som använder den)
   const [overviewDate, setOverviewDate] = useState(currentDate || new Date());
@@ -296,9 +297,11 @@ function OverviewCalendar({
     return `${d}.${m} (${days[dt.getDay()]})`;
   };
 
-  return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white border rounded-lg shadow-sm max-w-[95vw] w-full max-h-[90vh] overflow-y-auto flex flex-col">
+  // embedded=true: rendera som vanlig sida (mobilens framsida) istället för modal
+  const content = (
+      <div className={embedded
+        ? 'bg-white border rounded-lg shadow-sm w-full max-h-[calc(100vh-160px)] overflow-y-auto flex flex-col'
+        : 'bg-white border rounded-lg shadow-sm max-w-[95vw] w-full max-h-[90vh] overflow-y-auto flex flex-col'}>
         <div className="flex justify-between items-center p-2 border-b sticky top-0 bg-white z-20">
           <h2 className="text-lg font-semibold">
             {selectedDepartment 
@@ -353,7 +356,7 @@ function OverviewCalendar({
                 Auto-fyll vakter
               </button>
             )}
-            <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl">×</button>
+            {!embedded && onClose && (<button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl">×</button>)}
           </div>
         </div>
 
@@ -663,6 +666,11 @@ function OverviewCalendar({
           </div>
         )}
       </div>
+  );
+  if (embedded) return content;
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      {content}
     </div>
   );
 }
