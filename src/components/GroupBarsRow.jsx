@@ -28,14 +28,19 @@ const formatDateTime = (dateStr, time) => {
  * mellom hentedato og leveringsdato (inkludert).
  * Klikk på en bar åpner detaljvindu.
  */
-function GroupBarsRow({ dates, currentUser, onAddEvent, onEditEvent, onDeleteEvent, onShowOverview, compact = false }) {
-  const [events, setEvents] = useState([]);
+function GroupBarsRow({ dates, currentUser, onAddEvent, onEditEvent, onDeleteEvent, onShowOverview, compact = false, externalEvents }) {
+  const [localEvents, setLocalEvents] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
 
   useEffect(() => {
-    const unsubscribe = subscribeToGroupEvents(evs => setEvents(evs));
+    // Om ägaren redan prenumererar (t.ex. ShiftCalendar delar én prenumeration
+    // med mobilvyn) — prenumerera inte igen här (slipp dubbla Firestore-läsningar).
+    if (externalEvents !== undefined) return undefined;
+    const unsubscribe = subscribeToGroupEvents(evs => setLocalEvents(evs));
     return () => unsubscribe();
-  }, []);
+  }, [externalEvents]);
+
+  const events = externalEvents !== undefined ? externalEvents : localEvents;
 
   const dateStrs = useMemo(() => dates.map(toYMD), [dates]);
 
