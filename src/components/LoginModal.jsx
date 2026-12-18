@@ -1,8 +1,25 @@
 import React, { useState } from 'react';
+import { sendPasswordResetEmailByAddress } from '../firebase';
 
 function LoginModal({ employees, onLogin, onClose }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+
+  const handleForgotPassword = async () => {
+    const selectedUser = employees.find(emp => emp.id === email);
+    const mail = (selectedUser?.email || '').trim();
+    if (!mail.includes('@')) {
+      alert('Velg en ansatt med e-postadresse først — da kan vi sende tilbakestillingslenke.');
+      return;
+    }
+    try {
+      await sendPasswordResetEmailByAddress(mail);
+      alert('Tilbakestillingslenke sendt til ' + mail + '!\n\nÅpne e-posten, sett nytt passord (minst 6 tegn) og logg inn på nytt.');
+    } catch (e) {
+      alert('Kunne ikke sende tilbakestillingslenke: ' + (e.code || e.message || e) +
+        (e.code === 'auth/user-not-found' ? '\n\nIngen innloggingskonto ennå — prøv å logge inn én gang først (da opprettes kontoen), eller be admin sette passord.' : ''));
+    }
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -74,6 +91,15 @@ function LoginModal({ employees, onLogin, onClose }) {
                 className="px-4 py-2 bg-gray-200 rounded border hover:bg-gray-300 flex-1"
               >
                 Avbryt
+              </button>
+            </div>
+            <div className="pt-2 text-center">
+              <button
+                type="button"
+                onClick={handleForgotPassword}
+                className="text-sm text-blue-600 hover:text-blue-800 underline"
+              >
+                Glemt passord? Send tilbakestillingslenke på e-post
               </button>
             </div>
           </div>
