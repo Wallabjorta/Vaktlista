@@ -61,6 +61,7 @@ function OverviewCalendar({
   onDeleteGroupEvent,
   onShowGroupOverview,
   onAutoFill,
+  onEditShift,
   embedded = false
 }) {
   // Local date state for navigation (må ligga före getDates som använder den)
@@ -233,6 +234,8 @@ function OverviewCalendar({
   const [showBulkModal, setShowBulkModal] = useState(false);
   // Felsøk: brudd på arbeidslover funnet i oversikten (null = ikke kjørt / av)
   const [debugIssues, setDebugIssues] = useState(null);
+  // Detaljvy vid trykk på en vakt-chip (viktig på mobil — kommentar syns ikke i tooltip der)
+  const [shiftDetail, setShiftDetail] = useState(null);
   const violationShiftIds = useMemo(() => {
     if (!debugIssues) return new Set();
     return new Set(debugIssues.flatMap(i => i.shiftIds || []));
@@ -542,7 +545,11 @@ function OverviewCalendar({
                               return (
                                 <div
                                   key={shiftIndex}
-                                  className="p-0.5 rounded text-xs text-white font-medium truncate"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShiftDetail({ shift, employeeName: employee.name, dateStr });
+                                  }}
+                                  className="p-0.5 rounded text-xs text-white font-medium truncate cursor-pointer"
                                   style={{
                                     backgroundColor: deptColor,
                                     ...(isViolation ? { boxShadow: '0 0 0 2px #dc2626', outline: '1px solid #dc2626' } : {})
@@ -550,6 +557,7 @@ function OverviewCalendar({
                                   title={`${employee.name}: ${shift.startTime}-${shift.endTime} (${deptName})${shift.comment ? `: ${shift.comment}` : ''}${currentUser?.isSuperadmin && shift.autoFilled ? ' (auto-utfylt)' : ''}${isViolation ? ' ⚠️ BRUDD på arbeidslov — se felsøk-panelet' : ''}`}
                                 >
                                   {deptName === 'Fri' ? 'Fri' : deptName === 'Ferie' ? 'Ferie' : shift.startTime}
+                                  {shift.comment ? ' 💬' : ''}
                                 </div>
                               );
                             })}
@@ -565,6 +573,72 @@ function OverviewCalendar({
             </tbody>
           </table>
         </div>
+        {shiftDetail && (
+          <div
+            className="fixed inset-0 bg-black bg-opacity-40 z-[60] flex items-center justify-center p-4"
+            onClick={() => setShiftDetail(null)}
+          >
+            <div
+              className="bg-white rounded-lg shadow-xl max-w-sm w-full p-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex justify-between items-start mb-3">
+                <h3 className="font-bold text-gray-800">Vaktdetaljer</h3>
+                <button
+                  onClick={() => setShiftDetail(null)}
+                  className="text-gray-500 hover:text-gray-700 text-lg leading-none"
+                  title="Lukk"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="space-y-1 text-sm text-gray-700">
+                <p><span className="font-medium">Ansatt:</span> {shiftDetail.employeeName}</p>
+                <p><span className="font-medium">Dato:</span> {new Date(shiftDetail.dateStr + 'T00:00:00').toLocaleDateString('no-NO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                <p><span className="font-medium">Tid:</span> {shiftDetail.shift.startTime}–{shiftDetail.shift.endTime}</p>
+                <p>
+                  <span className="font-medium">Avdeling:</span>{' '}
+                  <span
+                    className="inline-block px-2 py-0.5 rounded text-white text-xs"
+                    style={{ backgroundColor: getDeptColor(shiftDetail.shift.departmentId) }}
+                  >
+                    {getDeptName(shiftDetail.shift.departmentId)}
+                  </span>
+                </p>
+                {shiftDetail.shift.comment ? (
+                  <p className="whitespace-pre-wrap"><span className="font-medium">Kommentar:</span> {shiftDetail.shift.comment}</p>
+                ) : (
+                  <p className="text-gray-400 italic">Ingen kommentar</p>
+                )}
+              </div>
+
+              {currentUser?.isAdmin && (
+                <div className="flex gap-2 mt-4">
+                  <button
+                    onClick={() => {
+                      onEditShift?.(shiftDetail.shift, shiftDetail.employeeName);
+                      setShiftDetail(null);
+                    }}
+                    className="flex-1 px-3 py-1.5 bg-blue-600 text-white rounded text-sm hover:bg-blue-700"
+                  >
+                    Rediger
+                  </button>
+                  <button
+                    onClick={() => {
+                      onDeleteShift(shiftDetail.shift.id);
+                      setShiftDetail(null);
+                    }}
+                    className="flex-1 px-3 py-1.5 bg-red-100 text-red-700 border border-red-200 rounded text-sm hover:bg-red-200"
+                  >
+                    Slett
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {showBulkModal && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-[60]">
             <div className="bg-white p-6 rounded-lg shadow-lg max-w-md w-full border max-h-[85vh] overflow-y-auto">
