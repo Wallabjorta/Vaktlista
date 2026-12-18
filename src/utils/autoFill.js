@@ -1155,14 +1155,62 @@ export const generateAutoFill = ({
     }
   }
 
-  // Pass 3f: INGA ensamma arbetsdagar — en arbetsdag med lediga dagar på båda sidor
-  // ("3 fri, 1 vakt, 2 fri") ska bort. Strategi: förläng ägarens arbetsblock genom att
-  // ta över en intilliggande dags (före/efter) vakt från en annan anställd — helst som
-  // BYTESHANDEL (donatorn får en av våra andra arbetsdagar i gengäld, så bemanning per
-  // dag och bådas veckototals är oförändrade), annars som ren överföring från någon med
-  // fler planerade dagar om veckokvoten tillåter. Par-täckning och alla hårda regler
-  // måste hålla. Ett drag accepteras bara om det TOTALA antalet ensamma arbetsdagar
-  // minskar (garanterar att loopen tar slut).
+  // Pass 3h: fyll kvarvarande OFYLLDA platser (dagar där behovet ännu inte nåtts) — efter
+  // rebalans (3a-3g) kan någon ha veckokvot kvar. Välj behörig med minst belastning,
+  // företrädesvis någon som redan jobbar en intilliggande dag (så skapas inga ensamma dagar).
+  {
+    for (const info of dayInfos) {
+      let guard = 0;
+      while (guard++ < 10) {
+        const planned = assignments.filter(a => a.date === info.dateStr).length;
+        const existing = info.existing0 || 0;
+        if (planned + existing >= info.fullNeed) break;
+        const wk = weekKeyFor(info.date);
+        const [y, m, d] = info.dateStr.split('-').map(Number);
+        const prev = toDateStr(new Date(y, m - 1, d - 1));
+        const next = toDateStr(new Date(y, m - 1, d + 1));
+        const cands = candidates
+          .filter(e => !busyByEmpDate.has(`${e.id}_${info.dateStr}`))
+          .filter(e => info.isWeekend || info.isHoliday || isJuleferie(info.dateStr) || highSeasonWeek(wk) || !weekendOnly.has(String(e.id)))
+          .filter(e => (workDaysByEmpWeek.get(`${e.id}_${wk}`) || 0) < MAX_DAYS_PER_WEEK)
+          .filter(e => weekendOk(e.id, info))
+          .filter(e => consecOk(e.id, info.dateStr))
+          .sort((a, b) => {
+            const busyA = busyDatesByEmp.get(String(a.id)) || new Set();
+            const busyB = busyDatesByEmp.get(String(b.id)) || new Set();
+            const adj = (bs) => (bs.has(prev) || bs.has(next) ? 1 : 0);
+            return adj(busyB) - adj(busyA)
+              || ((workDaysByEmpWeek.get(`${a.id}_${wk}`) || 0) - (workDaysByEmpWeek.get(`${b.id}_${wk}`) || 0))
+              || ((plannedCount.get(String(a.id)) || 0) - (plannedCount.get(String(b.id)) || 0));
+          });
+        if (cands.length === 0) break;
+        addAssignment(info, cands[0]);
+      }
+    }
+    // uppdatera varningarna: ta bort gamla "kunde inte fylles"-rader, lägg till aktuella
+    for (let i = warnings.length - 1; i >= 0; i--) {
+      if (warnings[i].includes('vakt kunde ikke fylles')) warnings.splice(i, 1);
+    }
+    for (const info of dayInfos) {
+      const planned = assignments.filter(a => a.date === info.dateStr).length;
+      const missing = Math.max(0, info.fullNeed - (info.existing0 || 0) - planned);
+      if (missing > 0) {
+        warnings.push(
+          `${info.dateStr}: ${missing} vakt(er) kunde ikke fylles \u2014 ` +
+          `inga lediga (max ${MAX_DAYS_PER_WEEK} arbetsdagar/vecka n\u00e5dd eller redan bokad).`
+        );
+      }
+    }
+  }
+
+  // Pass 3f+3g: INGA ensamma dagar — varken ensamma ARBETSDAGAR ("3 fri, 1 vakt, 2 fri")
+  // eller ensamma FRIDAGAR ("vakt, fri, vakt"). Båda fixas med byteshandels-mekanism:
+  // ägaren tar över en intilliggande dags vakt från en annan anställd (helst byteshandel
+  // där donatorn får en av våra andra dagar i gengäld, så bemanning per dag är
+  // oförändrad; annars ren överföring i rättvis riktning). För ensamma fridagar finns
+  // även omvänt läge: ägaren ger bort kant-vakten bredvid fridagen så fridagarna slås
+  // ihop. Ett drag accepteras bara om det minskar mål-typen utan att öka den andra.
+  // Par-täckning och alla hårda regler måste hålla; befintliga vakter rörs aldrig.
   {
     const dShift = (ds, n) => {
       const [y, m, d] = ds.split('-').map(Number);
@@ -1170,21 +1218,29 @@ export const generateAutoFill = ({
     };
     const dateStrs = dayInfos.map(d => d.dateStr);
     const busyOf = (id) => busyDatesByEmp.get(String(id)) || new Set();
-    const isSingle = (id, ds) => {
+    const isSingleWork = (id, ds) => {
       const p = dayInfoByDate.get(dShift(ds, -1));
       const q = dayInfoByDate.get(dShift(ds, 1));
       if (!p || !q) return false;
       const b = busyOf(id);
       return b.has(ds) && !b.has(p.dateStr) && !b.has(q.dateStr);
     };
-    const countSingles = () => {
+    const isSingleFree = (id, ds) => {
+      const p = dayInfoByDate.get(dShift(ds, -1));
+      const q = dayInfoByDate.get(dShift(ds, 1));
+      if (!p || !q) return false;
+      const b = busyOf(id);
+      return !b.has(ds) && b.has(p.dateStr) && b.has(q.dateStr);
+    };
+    const countKind = (fn) => {
       let n = 0;
-      for (const e of candidates) {
-        if (weekendOnly.has(String(e.id))) continue;
-        for (const ds of dateStrs) if (isSingle(String(e.id), ds)) n++;
-      }
+      for (const e of candidates) for (const ds of dateStrs) if (fn(String(e.id), ds)) n++;
       return n;
     };
+    const metrics = () => ({ w: countKind(isSingleWork), f: countKind(isSingleFree) });
+    const better = (kind, before, after) =>
+      kind === 'work' ? (after.w < before.w) // arbetsdagar prioriteras: w måste strikt ner (får flytta f tillfälligt)
+                      : (after.f < before.f && after.w <= before.w); // fridagar: f ner utan att skapa nya ensamma arbetsdagar
     const pairOkAfter = (ds, removeId, addId) => {
       if (pairEmps.length === 0) return true;
       return pairEmps.some(pe => {
@@ -1240,35 +1296,29 @@ export const generateAutoFill = ({
       }
       return true;
     };
-    let guard = 0;
-    while (guard++ < 60) {
-      const before = countSingles();
-      if (before === 0) break;
-      let progressed = false;
-      let done = false;
+    // Försök fixa EN singel av typen 'work'|'free'; returnerar true vid antaget drag.
+    const tryFix = (before, kind) => {
       for (const emp of candidates) {
-        if (done) break;
-        if (weekendOnly.has(String(emp.id))) continue;
+        if (kind === 'work' && weekendOnly.has(String(emp.id))) continue;
         const eId = String(emp.id);
-        const singles = dateStrs.filter(ds => isSingle(eId, ds));
+        const singles = dateStrs.filter(ds => (kind === 'work' ? isSingleWork : isSingleFree)(eId, ds));
         for (const ds of singles) {
-          if (done) break;
-          // intilliggande dagar där eId är ledig — där finns ett block att förlänga till
-          const adj = [dShift(ds, -1), dShift(ds, 1)].filter(d2 => dayInfoByDate.has(d2) && !busyOf(eId).has(d2));
-          for (const ds2 of adj) {
-            if (done) break;
+          // mål-dagar där ägaren kan TA en vakt:
+          //  work-single → granndagarna (förläng blocket)
+          //  free-single → själva fridagen (ägaren börjar jobba där)
+          const targets = kind === 'work'
+            ? [dShift(ds, -1), dShift(ds, 1)].filter(d2 => dayInfoByDate.has(d2) && !busyOf(eId).has(d2))
+            : [ds];
+          for (const ds2 of targets) {
             const info2 = dayInfoByDate.get(ds2);
+            if (!info2) continue;
             const wk2 = weekKeyFor(info2.date);
             const donors = [...new Set(assignments.filter(a => a.date === ds2).map(a => String(a.employeeId)))]
               .filter(dId => dId !== eId)
               .sort((x, y) => (workDaysByEmpWeek.get(`${y}_${wk2}`) || 0) - (workDaysByEmpWeek.get(`${x}_${wk2}`) || 0));
             for (const dId of donors) {
-              if (done) break;
               if (!pairOkAfter(ds2, dId, eId)) continue;
-              // (1) byteshandel: donatorn tar en av eIds arbetsdagar där donatorn är ledig
-              // (även ds själv, om donatorn är ledig där — då flyttas den ensamma dagen helt).
-              // Alla möjliga bytesdagar utvärderas och den som ger minst antal ensamma
-              // arbetsdagar totalt väljs.
+              // (1) byteshandel: donatorn tar en av ägarens arbetsdagar där donatorn är ledig
               const myDays = dateStrs.filter(d3 => busyOf(eId).has(d3) && d3 !== ds2 && !busyOf(dId).has(d3));
               const swapCands = myDays
                 .filter(d3 => canTake(dId, d3, wk2))
@@ -1276,7 +1326,6 @@ export const generateAutoFill = ({
                 .map(d3 => ({ d3, eCan: canTake(eId, ds2, weekKeyFor(dayInfoByDate.get(d3).date)) }))
                 .filter(x => x.eCan)
                 .sort((a, b) => {
-                  // föredra att ge bort kant-dagar (där blocket ändå slutar)
                   const edge = (d) => (busyOf(eId).has(dShift(d, -1)) ? 0 : 1) + (busyOf(eId).has(dShift(d, 1)) ? 0 : 1);
                   return edge(b.d3) - edge(a.d3);
                 });
@@ -1284,29 +1333,58 @@ export const generateAutoFill = ({
               for (const { d3 } of swapCands) {
                 applyMove(dId, eId, ds2);
                 applyMove(eId, dId, d3);
-                const after = countSingles();
+                const m = metrics();
                 applyMove(eId, dId, ds2); // återställ
                 applyMove(dId, eId, d3);
-                if (!best || after < best.after) best = { d3, after };
-                if (after === 0) break;
+                if (!best || (m.w + m.f) < (best.w + best.f)) best = { d3, w: m.w, f: m.f };
+                if (m.w === 0 && m.f === 0) break;
               }
-              if (best && best.after < before) {
+              if (best && better(kind, before, best)) {
                 applyMove(dId, eId, ds2);
                 applyMove(eId, dId, best.d3);
-                progressed = true; done = true; break;
+                return true;
               }
-              if (done) break;
-              // (2) ren överföring — bara från någon med fler planerade dagar (rättvis riktning)
+              // (2) ren överföring — bara i rättvis riktning (från fler till färre dagar)
               if ((plannedCount.get(dId) || 0) > (plannedCount.get(eId) || 0) && canTake(eId, ds2)) {
                 applyMove(dId, eId, ds2);
-                if (countSingles() < before) { progressed = true; done = true; break; }
+                const m = metrics();
+                if (better(kind, before, m)) return true;
                 applyMove(eId, dId, ds2); // återställ
               }
             }
           }
+          // för free-single: även omvänt läge — ägaren ger bort kant-vakten bredvid fridagen
+          if (kind === 'free') {
+            for (const dw of [dShift(ds, -1), dShift(ds, 1)]) {
+              if (!dayInfoByDate.has(dw) || !busyOf(eId).has(dw)) continue;
+              const infoW = dayInfoByDate.get(dw);
+              const wkW = weekKeyFor(infoW.date);
+              const receivers = candidates
+                .map(c => String(c.id))
+                .filter(rId => rId !== eId && !busyOf(rId).has(dw))
+                .filter(rId => canTake(rId, dw))
+                .filter(rId => pairOkAfter(dw, eId, rId))
+                .filter(rId => (plannedCount.get(rId) || 0) < (plannedCount.get(eId) || 0))
+                .sort((x, y) => (workDaysByEmpWeek.get(`${x}_${wkW}`) || 0) - (workDaysByEmpWeek.get(`${y}_${wkW}`) || 0));
+              const rId = receivers[0];
+              if (!rId) continue;
+              applyMove(eId, rId, dw);
+              const m = metrics();
+              if (better(kind, before, m)) return true;
+              applyMove(rId, eId, dw); // återställ
+            }
+          }
         }
       }
-      if (!progressed) break;
+      return false;
+    };
+    let guard = 0;
+    while (guard++ < 150) {
+      const before = metrics();
+      if (before.w === 0 && before.f === 0) break;
+      if (tryFix(before, 'work')) continue;
+      if (tryFix(before, 'free')) continue;
+      break;
     }
   }
 
