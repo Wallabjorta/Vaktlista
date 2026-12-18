@@ -3,7 +3,7 @@
 
 import { initializeApp } from "firebase/app";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDoc, getDocs, setDoc, addDoc, deleteDoc, updateDoc, query, where, onSnapshot, writeBatch } from "firebase/firestore";
-import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, updatePassword } from "firebase/auth";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, updatePassword, sendPasswordResetEmail } from "firebase/auth";
 import { getFunctions, httpsCallable } from "firebase/functions";
 
 // ============ FIREBASE CONFIGURATION ============
@@ -742,6 +742,12 @@ export const callSyncMyClaims = async () => {
  */
 export const refreshIdToken = () =>
   auth.currentUser ? auth.currentUser.getIdToken(true) : Promise.resolve(null);
+
+/**
+ * Send tilbakestillingslenke for passord (brukes når Auth-passordet er ute av sync
+ * med employees-hash — brukeren setter nytt passord via e-post, så fungerer innlogging)
+ */
+export const sendPasswordResetEmailByAddress = (email) => sendPasswordResetEmail(auth, email);
 
 /**
  * Sign out current user

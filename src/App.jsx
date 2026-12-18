@@ -43,7 +43,8 @@ import {
   updateAuthPassword,
   callSyncMyClaims,
   refreshIdToken,
-  onAuthChange
+  onAuthChange,
+  sendPasswordResetEmailByAddress
 } from './firebase';
 import AuditLogView from './components/AuditLogView';
 import GroupEventModal from './components/GroupEventModal';
@@ -260,54 +261,71 @@ function App() {
       return false;
     }
     
-    // Check password - all users now have individual passwords
     if (!password) {
-      alert('Passord er p\u00e5krevd!');
+      alert('Passord er påkrevd!');
       return false;
     }
-    
-    if (user.passwordHash && user.passwordSalt) {
-      const valid = await verifyPassword(password, user.passwordSalt, user.passwordHash);
-      if (!valid) {
-        alert('Feil passord!');
-        return false;
-      }
-    } else if (user.password) {
-      if (user.password !== password) {
-        alert('Feil passord!');
-        return false;
-      }
-      try {
-        const { salt, hash } = await hashPassword(password);
-        await updateEmployeeFirebase(user.id, { passwordSalt: salt, passwordHash: hash, password: '' });
-      } catch (e) {
-        console.log('Klarte ikke å hashe eksisterende passord:', e.message);
-      }
-    } else {
+
+    const authEmail = (user.email || '').trim();
+    if (!authEmail.includes('@')) {
+      alert('Denne ansatte mangler e-postadresse. Be admin legge til e-post på ansattkortet for innlogging.');
+      return false;
+    }
+    if (!user.passwordHash && !user.passwordSalt && !user.password) {
       alert('Ingen passord satt for denne ansatte. Be admin sette passord.');
       return false;
     }
 
-    // Firebase Auth (sikkerhetslag for Firestore-reglene): logg inn, migrer ved behov,
-    // synk admin/superadmin-claims fra employees-dokumentet og tving ny token.
-    const authEmail = (user.email || '').trim();
-    if (!authEmail.includes('@')) {
-      alert('Denne ansatte mangler e-postadresse. Be admin legge til e-post pa ansattkortet for innlogging.');
+    // Firebase Auth er kilde for passord (kreves av de hardede Firestore-reglene).
+    // employees-hash brukes til førstegangsmigrering og som fallback hvis Auth-passordet
+    // er ute av sync (f.eks. konto opprettet i konsollen) — da sendes reset-lenke på e-post.
+    const hashMatches = async () => {
+      if (user.passwordHash && user.passwordSalt) return verifyPassword(password, user.passwordSalt, user.passwordHash);
+      if (user.password) return user.password === password;
       return false;
-    }
+    };
+
     try {
       try {
         await signIn(authEmail, password);
       } catch (e) {
-        if (e && e.code === 'auth/user-not-found') {
-          await createAuthUser(authEmail, password); // forste innlogging migrerer til Auth
-          await signIn(authEmail, password);
+        const code = e && e.code;
+        if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
+          if (!(await hashMatches())) { alert('Feil passord!'); return false; }
+          try {
+            // Migrer legacy plaintext-passord til hash (best effort — synkes uansett etter innlogging)
+            if (user.password && !(user.passwordHash && user.passwordSalt)) {
+              try {
+                const { salt, hash } = await hashPassword(password);
+                await updateEmployeeFirebase(user.id, { passwordSalt: salt, passwordHash: hash, password: '' });
+              } catch (err) { console.log('Hash-migrering utsettes til etter innlogging:', err.message); }
+            }
+            await createAuthUser(authEmail, password); // første innlogging migrerer til Auth
+            await signIn(authEmail, password);
+          } catch (e2) {
+            if (e2 && e2.code === 'auth/email-already-exists') {
+              // Auth-konto finnes med et annet passord enn ansattkortet — reset via e-post
+              await sendPasswordResetEmailByAddress(authEmail);
+              alert('Passordet på ansattkortet er riktig, men innloggingssystemet har et annet passord for ' + authEmail + '.\n\nEn tilbakestillingslenke er sendt til e-posten — åpne den, sett nytt passord og logg inn på nytt. Passordet på ansattkortet synkroniseres automatisk ved innlogging.');
+              return false;
+            }
+            throw e2;
+          }
         } else {
           throw e;
         }
       }
       await callSyncMyClaims();
       await refreshIdToken();
+      // Synk employees-hash med det fungerende Auth-passordet slik at de aldri avviker igjen
+      try {
+        if (!(await hashMatches())) {
+          const { salt, hash } = await hashPassword(password);
+          await updateEmployeeFirebase(user.id, { passwordSalt: salt, passwordHash: hash, password: '' });
+        }
+      } catch (e) {
+        console.log('Klarte ikke å synke passord-hash:', e.message);
+      }
     } catch (e) {
       console.error('Auth-innlogging feilet:', e);
       alert('Kunne ikke logge inn i sikkerhetslaget: ' + (e.code || e.message || e));
