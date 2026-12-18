@@ -1129,6 +1129,7 @@ function App() {
               onDeleteGroupEvent={handleDeleteGroupEvent}
               onShowGroupOverview={() => setShowGroupOverview(true)}
               onAutoFill={(dates) => setAutoFillDates(dates)}
+              onEditShift={(shift, employeeName) => setShiftToEdit({ shift, employeeName })}
               embedded
             />
             ) : (
@@ -1364,6 +1365,7 @@ function App() {
           onDeleteGroupEvent={handleDeleteGroupEvent}
           onShowGroupOverview={() => setShowGroupOverview(true)}
           onAutoFill={(dates) => setAutoFillDates(dates)}
+          onEditShift={(shift, employeeName) => setShiftToEdit({ shift, employeeName })}
         />
       )}
 
