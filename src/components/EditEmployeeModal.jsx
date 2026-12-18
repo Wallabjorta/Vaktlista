@@ -3,7 +3,8 @@ import { hashPassword } from '../utils/passwords';
 import { EMPLOYEE_SKILLS } from '../utils/skills';
 import { EMPLOYEE_CATEGORIES } from './ShiftCalendar';
 
-function EditEmployeeModal({ employee, departments, employees = [], currentUser, onSave, onClose }) {
+function EditEmployeeModal({ employee, departments, employees = [], currentUser, onSave, onClose, onResetAuthPassword }) {
+  const [authPw, setAuthPw] = useState('');
   const [editedEmployee, setEditedEmployee] = useState({
     id: employee?.id || '',
     name: employee?.name || '',
@@ -40,6 +41,19 @@ function EditEmployeeModal({ employee, departments, employees = [], currentUser,
       });
     }
   }, [employee]);
+
+  const handleResetAuth = async () => {
+    const mail = (editedEmployee.email || '').trim();
+    if (!mail.includes('@')) { alert('Ansatt mangler e-postadresse.'); return; }
+    if (!authPw || authPw.length < 6) { alert('Nytt passord må være minst 6 tegn!'); return; }
+    try {
+      await onResetAuthPassword?.(mail, authPw);
+      alert('Innloggingspassord (Firebase Auth) nullstilt for ' + mail + '!');
+      setAuthPw('');
+    } catch (e) {
+      alert('Kunne ikke nullstille passord: ' + (e.code || e.message || e));
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -262,6 +276,31 @@ function EditEmployeeModal({ employee, departments, employees = [], currentUser,
                 placeholder="Passord"
               />
             </div>
+
+            {currentUser?.isSuperadmin && (editedEmployee.email || '').includes('@') && (
+              <div className="border rounded p-2 bg-orange-50">
+                <label className="block text-sm font-medium mb-1">Nullstill innloggingspassord (Firebase Auth)</label>
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    value={authPw}
+                    onChange={(e) => setAuthPw(e.target.value)}
+                    className="flex-1 p-2 border rounded"
+                    placeholder="Nytt passord (minst 6 tegn)"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleResetAuth}
+                    className="px-3 py-2 bg-orange-600 text-white rounded text-sm hover:bg-orange-700 whitespace-nowrap"
+                  >
+                    Nullstill passord
+                  </button>
+                </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  Setter nytt innloggingspassord direkte for {editedEmployee.email} — nyttig hvis reset-e-post ikke kommer fram.
+                </p>
+              </div>
+            )}
 
             <div className="flex gap-2 pt-4 border-t">
               <button

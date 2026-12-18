@@ -738,6 +738,14 @@ export const callSyncMyClaims = async () => {
 };
 
 /**
+ * Nullstill en ansatts Firebase Auth-passord (superadmin-claim kreves av funksjonen)
+ */
+export const callResetAuthPassword = async (email, newPassword) => {
+  const r = await httpsCallable(functions, 'resetAuthPassword')({ email, newPassword });
+  return r.data;
+};
+
+/**
  * Tvinga ny ID-token (så nya custom claims gäller direkt)
  */
 export const refreshIdToken = () =>
