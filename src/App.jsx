@@ -303,10 +303,16 @@ function App() {
             await createAuthUser(authEmail, password); // første innlogging migrerer til Auth
             await signIn(authEmail, password);
           } catch (e2) {
-            if (e2 && e2.code === 'auth/email-already-exists') {
-              // Auth-konto finnes med et annet passord enn ansattkortet — reset via e-post
+            if (e2 && (e2.code === 'auth/email-already-exists' || e2.code === 'auth/weak-password')) {
+              // Auth-konto finnes med annet passord enn ansattkortet, ELLER passordet er for
+              // svakt for Firebase Auth (minst 6 tegn) — reset via e-post i begge tilfeller.
               await sendPasswordResetEmailByAddress(authEmail);
-              alert('Passordet på ansattkortet er riktig, men innloggingssystemet har et annet passord for ' + authEmail + '.\n\nEn tilbakestillingslenke er sendt til e-posten — åpne den, sett nytt passord og logg inn på nytt. Passordet på ansattkortet synkroniseres automatisk ved innlogging.');
+              alert(
+                (e2.code === 'auth/weak-password'
+                  ? 'Passordet på ansattkortet er for kort for innloggingssystemet (minst 6 tegn). '
+                  : 'Passordet på ansattkortet er riktig, men innloggingssystemet har et annet passord for ' + authEmail + '. ')
+                + '\n\nEn tilbakestillingslenke er sendt til e-posten — åpne den, sett nytt passord (minst 6 tegn) og logg inn på nytt. Passordet på ansattkortet synkroniseres automatisk ved innlogging.'
+              );
               return false;
             }
             throw e2;
