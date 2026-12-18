@@ -539,6 +539,19 @@ export const generateAutoFill = ({
     };
     return eligible.sort((a, b) => {
       if (info.isWeekend || info.isHoliday) {
+        // Söndagar växlas mellan parmedlemmar (annars får ena medlemmen alla söndagar):
+        // den som INTE jobbade föregående söndag vinner.
+        if (info.isSunday) {
+          const sIdx = weekendIdx.get(info.dateStr);
+          let prevSun = null;
+          for (let j = sIdx - 1; j >= 0; j--) {
+            const [yy, mm, dd] = weekendDates[j].split('-').map(Number);
+            if (new Date(yy, mm - 1, dd).getDay() === 0) { prevSun = weekendDates[j]; break; }
+          }
+          const aSun = prevSun && (busyDatesByEmp.get(String(a.id)) || new Set()).has(prevSun) ? 1 : 0;
+          const bSun = prevSun && (busyDatesByEmp.get(String(b.id)) || new Set()).has(prevSun) ? 1 : 0;
+          if (aSun !== bSun) return aSun - bSun;
+        }
         const ah = (holidayCountByEmp.get(String(a.id)) || 0);
         const bh = (holidayCountByEmp.get(String(b.id)) || 0);
         // Röd-dag-balans (hård, samma som i pickFor) + rotation vid lika — annars
@@ -547,7 +560,14 @@ export const generateAutoFill = ({
         const ap = (plannedCount.get(String(a.id)) || 0);
         const bp = (plannedCount.get(String(b.id)) || 0);
         if (ap !== bp) return ap - bp;
-        return (redFlip++ % 2 === 0) ? -1 : 1;
+        // Växla parmedlem på röda dagar: den som INTE jobbade föregående röda dag vinner
+        // (redFlip++ i komparatorn var inkonsekvent och kunde låsa samma medlem på alla söndagar).
+        const idx = weekendIdx.get(info.dateStr);
+        const prevRed = idx > 0 ? weekendDates[idx - 1] : null;
+        const aPrev = prevRed && (busyDatesByEmp.get(String(a.id)) || new Set()).has(prevRed) ? 1 : 0;
+        const bPrev = prevRed && (busyDatesByEmp.get(String(b.id)) || new Set()).has(prevRed) ? 1 : 0;
+        if (aPrev !== bPrev) return aPrev - bPrev;
+        return String(a.id).localeCompare(String(b.id));
       }
       // BULKORDNING: den i paret som jobbade FÖREGÅENDE dag fortsätter —
       // paret får då flera dagar i rad i stället för varannan dag.
@@ -700,7 +720,7 @@ export const generateAutoFill = ({
   // (t.ex. lørdag 28.11 kunde inte täckas). Max 2 røde dagar i rad gäller fortfarande.
   const pairOrderDays = [...dayInfos].sort((a, b) =>
     ((b.isWeekend || b.isHoliday) - (a.isWeekend || a.isHoliday)) || a.dateStr.localeCompare(b.dateStr));
-  let redFlip = 0; // växlar parmedlem vid fullständigt lika på røde dager (annars låser id-tiebreaken)
+  // (röd-dags-rotation mellan parmedlemmar sker nu deterministiskt i sortedPairCandidates)
   for (const info of pairOrderDays) {
     if (pairEmps.length === 0 || pairCovered(info)) continue;
     const pick = pickPairFor(info);
@@ -773,6 +793,20 @@ export const generateAutoFill = ({
     }
   }
 
+
+  // Hjälp: ordna dagar så att "kant-dagar" (där A inte också jobbar dagen före/efter) kommer först,
+  // så rebalans flyttar änden av ett block i stället för att splittra det mitt i.
+  const edgeFirst = (aId, dsList) => {
+    const busyA = busyDatesByEmp.get(aId) || new Set();
+    const edge = (d) => {
+      const [yy, mm, dd] = d.split('-').map(Number);
+      const prev = toDateStr(new Date(yy, mm - 1, dd - 1));
+      const next = toDateStr(new Date(yy, mm - 1, dd + 1));
+      return (busyA.has(prev) ? 1 : 0) + (busyA.has(next) ? 1 : 0);
+    };
+    return [...dsList].sort((x, y) => edge(x) - edge(y));
+  };
+
   // Pass 3: REBALANSERING inom varje vecka — högre kontrakts% ska aldrig ha färre
   // dagar än lägre % samma vecka (per Bjørn 2026-11-25: "alla fasta under 80% medan en
   // 70% ligger över — tex 8-9 dec"). Flytta från mest till minst arbetade, men bara
@@ -804,7 +838,7 @@ export const generateAutoFill = ({
       const [A, B] = chosen;
       const aId = A.id, bId = B.id;
       let moved = false;
-      for (const ds of wds) {
+      for (const ds of edgeFirst(aId, wds)) {
         if (!(busyDatesByEmp.get(aId) || new Set()).has(ds)) continue;
         if ((busyDatesByEmp.get(bId) || new Set()).has(ds)) continue;
         const info = dayInfoByDate.get(ds);
@@ -869,7 +903,7 @@ export const generateAutoFill = ({
       const [A, B] = chosen;
       const aId = A.id, bId = B.id;
       let moved = false;
-      for (const ds of [...(busyDatesByEmp.get(aId) || [])].sort()) {
+      for (const ds of edgeFirst(aId, [...(busyDatesByEmp.get(aId) || [])].sort())) {
         if ((busyDatesByEmp.get(bId) || new Set()).has(ds)) continue;
         const info = dayInfoByDate.get(ds);
         if (!info) continue;
