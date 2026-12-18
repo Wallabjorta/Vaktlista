@@ -21,8 +21,10 @@ function LoginModal({ employees, onLogin, onClose }) {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     if (!email) {
       alert('Velg en ansatt!');
       return;
@@ -36,7 +38,11 @@ function LoginModal({ employees, onLogin, onClose }) {
       alert('Passord er pkrevd!');
       return;
     }
-    onLogin(email, password);
+    try {
+      await onLogin(email, password);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -81,9 +87,10 @@ function LoginModal({ employees, onLogin, onClose }) {
             <div className="flex gap-2 pt-4 border-t">
               <button
                 type="submit"
-                className="px-4 py-2 bg-blue-600 text-white rounded border border-blue-600 hover:bg-blue-700 flex-1"
+                disabled={busy}
+                className="px-4 py-2 bg-blue-600 text-white rounded border border-blue-600 hover:bg-blue-700 flex-1 disabled:opacity-50"
               >
-                Logg inn
+                {busy ? 'Logger inn…' : 'Logg inn'}
               </button>
               <button
                 type="button"

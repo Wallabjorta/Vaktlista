@@ -348,7 +348,11 @@ function App() {
       }
     } catch (e) {
       console.error('Auth-innlogging feilet:', e);
-      alert('Kunne ikke logge inn i sikkerhetslaget: ' + (e.code || e.message || e));
+      if (e && e.code === 'auth/too-many-requests') {
+        alert('For mange innloggingsforsøk — Firebase har låst kontoen midlertidig (auth/too-many-requests).\n\nVent 15–60 minutter før du prøver igjen, og ikke klikk flere ganger (hvert nytt forsøk forlenger sperren).\n\nBruk det midlertidige passordet du fikk tidligere, eller be en superadmin nullstille passordet ditt under «Rediger ansatt».');
+      } else {
+        alert('Kunne ikke logge inn i sikkerhetslaget: ' + (e.code || e.message || e));
+      }
       return false;
     }
 
