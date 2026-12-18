@@ -1155,6 +1155,161 @@ export const generateAutoFill = ({
     }
   }
 
+  // Pass 3f: INGA ensamma arbetsdagar — en arbetsdag med lediga dagar på båda sidor
+  // ("3 fri, 1 vakt, 2 fri") ska bort. Strategi: förläng ägarens arbetsblock genom att
+  // ta över en intilliggande dags (före/efter) vakt från en annan anställd — helst som
+  // BYTESHANDEL (donatorn får en av våra andra arbetsdagar i gengäld, så bemanning per
+  // dag och bådas veckototals är oförändrade), annars som ren överföring från någon med
+  // fler planerade dagar om veckokvoten tillåter. Par-täckning och alla hårda regler
+  // måste hålla. Ett drag accepteras bara om det TOTALA antalet ensamma arbetsdagar
+  // minskar (garanterar att loopen tar slut).
+  {
+    const dShift = (ds, n) => {
+      const [y, m, d] = ds.split('-').map(Number);
+      return toDateStr(new Date(y, m - 1, d + n));
+    };
+    const dateStrs = dayInfos.map(d => d.dateStr);
+    const busyOf = (id) => busyDatesByEmp.get(String(id)) || new Set();
+    const isSingle = (id, ds) => {
+      const p = dayInfoByDate.get(dShift(ds, -1));
+      const q = dayInfoByDate.get(dShift(ds, 1));
+      if (!p || !q) return false;
+      const b = busyOf(id);
+      return b.has(ds) && !b.has(p.dateStr) && !b.has(q.dateStr);
+    };
+    const countSingles = () => {
+      let n = 0;
+      for (const e of candidates) {
+        if (weekendOnly.has(String(e.id))) continue;
+        for (const ds of dateStrs) if (isSingle(String(e.id), ds)) n++;
+      }
+      return n;
+    };
+    const pairOkAfter = (ds, removeId, addId) => {
+      if (pairEmps.length === 0) return true;
+      return pairEmps.some(pe => {
+        const pid = String(pe.id);
+        if (addId && pid === String(addId)) return true;
+        if (removeId && pid === String(removeId)) return false;
+        return runBusyByEmpDate.has(`${pid}_${ds}`);
+      });
+    };
+    // Kan empId ta över en vakt på ds? Hårda regler. netZeroWeek = veckan där emp samtidigt
+    // lämnar ifrån sig en dag (byteshandel) → veckototalet där är oförändrat.
+    const canTake = (empId, ds, netZeroWeek = null) => {
+      const info = dayInfoByDate.get(ds);
+      if (!info) return false;
+      if (busyByEmpDate.has(`${String(empId)}_${ds}`)) return false;
+      const wk = weekKeyFor(info.date);
+      if (wk !== netZeroWeek && (workDaysByEmpWeek.get(`${String(empId)}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) return false;
+      if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || highSeasonWeek(wk) || !weekendOnly.has(String(empId)))) return false;
+      if (!weekendOk(empId, info)) return false;
+      if (!consecOk(empId, ds)) return false;
+      return true;
+    };
+    // Flytta en PLANERAD vakt på ds från fromId till toId (befintliga vakter rörs inte).
+    const applyMove = (fromId, toId, ds) => {
+      if ((shifts || []).some(s => s.date === ds && String(s.employeeId) === String(fromId))) return false;
+      const ai = assignments.findIndex(x => String(x.employeeId) === String(fromId) && x.date === ds);
+      if (ai < 0) return false;
+      const wk = weekKeyFor(dayInfoByDate.get(ds).date);
+      const fromEmp = candidates.find(c => String(c.id) === String(fromId));
+      const toEmp = candidates.find(c => String(c.id) === String(toId));
+      assignments[ai].employeeId = toEmp.id;
+      assignments[ai].employeeName = toEmp.name;
+      busyOf(fromId).delete(ds);
+      busyByEmpDate.delete(`${fromId}_${ds}`);
+      runBusyByEmpDate.delete(`${fromId}_${ds}`);
+      if (weekendIdx.has(ds) && workedWeekendByEmp.get(String(fromId))) workedWeekendByEmp.get(String(fromId)).delete(ds);
+      noteBusy(toId, ds);
+      busyByEmpDate.add(`${toId}_${ds}`);
+      runBusyByEmpDate.add(`${toId}_${ds}`);
+      workDaysByEmpWeek.set(`${fromId}_${wk}`, (workDaysByEmpWeek.get(`${fromId}_${wk}`) || 1) - 1);
+      workDaysByEmpWeek.set(`${toId}_${wk}`, (workDaysByEmpWeek.get(`${toId}_${wk}`) || 0) + 1);
+      plannedCount.set(String(fromId), (plannedCount.get(String(fromId)) || 1) - 1);
+      plannedCount.set(String(toId), (plannedCount.get(String(toId)) || 0) + 1);
+      if (weekendIdx.has(ds)) {
+        holidayCountByEmp.set(String(fromId), (holidayCountByEmp.get(String(fromId)) || 1) - 1);
+        holidayCountByEmp.set(String(toId), (holidayCountByEmp.get(String(toId)) || 0) + 1);
+        noteWeekendWork(toId, ds);
+      }
+      const names = namesByDate.get(ds);
+      if (names && fromEmp) {
+        const ni = names.indexOf(fromEmp.name);
+        if (ni >= 0) names[ni] = toEmp.name; else names.push(toEmp.name);
+      }
+      return true;
+    };
+    let guard = 0;
+    while (guard++ < 60) {
+      const before = countSingles();
+      if (before === 0) break;
+      let progressed = false;
+      let done = false;
+      for (const emp of candidates) {
+        if (done) break;
+        if (weekendOnly.has(String(emp.id))) continue;
+        const eId = String(emp.id);
+        const singles = dateStrs.filter(ds => isSingle(eId, ds));
+        for (const ds of singles) {
+          if (done) break;
+          // intilliggande dagar där eId är ledig — där finns ett block att förlänga till
+          const adj = [dShift(ds, -1), dShift(ds, 1)].filter(d2 => dayInfoByDate.has(d2) && !busyOf(eId).has(d2));
+          for (const ds2 of adj) {
+            if (done) break;
+            const info2 = dayInfoByDate.get(ds2);
+            const wk2 = weekKeyFor(info2.date);
+            const donors = [...new Set(assignments.filter(a => a.date === ds2).map(a => String(a.employeeId)))]
+              .filter(dId => dId !== eId)
+              .sort((x, y) => (workDaysByEmpWeek.get(`${y}_${wk2}`) || 0) - (workDaysByEmpWeek.get(`${x}_${wk2}`) || 0));
+            for (const dId of donors) {
+              if (done) break;
+              if (!pairOkAfter(ds2, dId, eId)) continue;
+              // (1) byteshandel: donatorn tar en av eIds arbetsdagar där donatorn är ledig
+              // (även ds själv, om donatorn är ledig där — då flyttas den ensamma dagen helt).
+              // Alla möjliga bytesdagar utvärderas och den som ger minst antal ensamma
+              // arbetsdagar totalt väljs.
+              const myDays = dateStrs.filter(d3 => busyOf(eId).has(d3) && d3 !== ds2 && !busyOf(dId).has(d3));
+              const swapCands = myDays
+                .filter(d3 => canTake(dId, d3, wk2))
+                .filter(d3 => pairOkAfter(d3, eId, dId))
+                .map(d3 => ({ d3, eCan: canTake(eId, ds2, weekKeyFor(dayInfoByDate.get(d3).date)) }))
+                .filter(x => x.eCan)
+                .sort((a, b) => {
+                  // föredra att ge bort kant-dagar (där blocket ändå slutar)
+                  const edge = (d) => (busyOf(eId).has(dShift(d, -1)) ? 0 : 1) + (busyOf(eId).has(dShift(d, 1)) ? 0 : 1);
+                  return edge(b.d3) - edge(a.d3);
+                });
+              let best = null;
+              for (const { d3 } of swapCands) {
+                applyMove(dId, eId, ds2);
+                applyMove(eId, dId, d3);
+                const after = countSingles();
+                applyMove(eId, dId, ds2); // återställ
+                applyMove(dId, eId, d3);
+                if (!best || after < best.after) best = { d3, after };
+                if (after === 0) break;
+              }
+              if (best && best.after < before) {
+                applyMove(dId, eId, ds2);
+                applyMove(eId, dId, best.d3);
+                progressed = true; done = true; break;
+              }
+              if (done) break;
+              // (2) ren överföring — bara från någon med fler planerade dagar (rättvis riktning)
+              if ((plannedCount.get(dId) || 0) > (plannedCount.get(eId) || 0) && canTake(eId, ds2)) {
+                applyMove(dId, eId, ds2);
+                if (countSingles() < before) { progressed = true; done = true; break; }
+                applyMove(eId, dId, ds2); // återställ
+              }
+            }
+          }
+        }
+      }
+      if (!progressed) break;
+    }
+  }
+
   const perDate = dayInfos.map(info => ({
     date: info.dateStr,
     recommended: info.recommended,
