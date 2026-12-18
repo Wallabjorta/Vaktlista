@@ -909,6 +909,83 @@ export const generateAutoFill = ({
     }
   }
 
+  // Pass 3c: HELE HELGER for helgansatte (per Bjørn: "josefine får bara enkla dagar på
+  // helger, inte hela helger"). När en helgansatt jobbar bara EN dag i en helg, flytta én
+  // fast vakt från den andra helgedagen till helgansatten — samma total per dag.
+  // Hårda regler + par-täckning gäller fortfarande.
+  for (const emp of candidates) {
+    if (!weekendOnly.has(String(emp.id))) continue;
+    const eId = String(emp.id);
+    for (const [wk, wds] of weekDatesMap) {
+      const wknd = wds.filter(ds => {
+        const [y, m, d] = ds.split('-').map(Number);
+        const dow = new Date(y, m - 1, d).getDay();
+        return dow === 6 || dow === 0;
+      });
+      for (let i = 0; i + 1 < wknd.length; i += 2) {
+        const sat = wknd[i];
+        const sun = wknd[i + 1];
+        const worked = busyDatesByEmp.get(eId) || new Set();
+        const wSat = worked.has(sat);
+        const wSun = worked.has(sun);
+        if (wSat === wSun) continue; // 0 eller 2 dager — OK
+        const target = wSat ? sun : sat; // dagen helgansatt skal få i tillegg
+        const tInfo = dayInfoByDate.get(target);
+        if (!tInfo) continue;
+        if ((workDaysByEmpWeek.get(`${eId}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) continue;
+        if (!weekendOk(eId, tInfo)) continue;
+        if (!consecOk(eId, target)) continue;
+        // velg en fast donor på target (ikke pair-kritisk)
+        const cands = assignments.filter(x => x.date === target && !weekendOnly.has(String(x.employeeId)));
+        let donor = null;
+        for (const a of cands) {
+          const dId = String(a.employeeId);
+          const pairCrit = pairEmps.length > 0 && pairEmps.some(pe => String(pe.id) === dId) &&
+            !pairEmps.some(pe => String(pe.id) !== dId && runBusyByEmpDate.has(`${pe.id}_${target}`));
+          if (pairCrit) continue;
+          donor = a;
+          break;
+        }
+        if (!donor) continue;
+        const dId = String(donor.employeeId);
+        // flytt donor ut av target
+        const ai = assignments.indexOf(donor);
+        assignments.splice(ai, 1);
+        busyDatesByEmp.get(dId)?.delete(target);
+        runBusyByEmpDate.delete(`${dId}_${target}`);
+        busyByEmpDate.delete(`${dId}_${target}`);
+        workDaysByEmpWeek.set(`${dId}_${wk}`, (workDaysByEmpWeek.get(`${dId}_${wk}`) || 1) - 1);
+        plannedCount.set(dId, (plannedCount.get(dId) || 1) - 1);
+        if (weekendIdx.has(target)) holidayCountByEmp.set(dId, (holidayCountByEmp.get(dId) || 1) - 1);
+        const names = namesByDate.get(target);
+        const ni = names ? names.indexOf(donor.employeeName) : -1;
+        if (ni >= 0) names.splice(ni, 1);
+        // legg helgansatt inn på target (samme avdeling/tider som donor hadde)
+        assignments.push({
+          employeeId: emp.id,
+          employeeName: emp.name,
+          date: target,
+          departmentId: donor.departmentId,
+          startTime,
+          endTime: endTimeFor(target),
+          comment: '',
+          autoFilled: true,
+          breaks: []
+        });
+        noteBusy(eId, target);
+        busyByEmpDate.add(`${eId}_${target}`);
+        runBusyByEmpDate.add(`${eId}_${target}`);
+        workDaysByEmpWeek.set(`${eId}_${wk}`, (workDaysByEmpWeek.get(`${eId}_${wk}`) || 0) + 1);
+        plannedCount.set(eId, (plannedCount.get(eId) || 0) + 1);
+        if (weekendIdx.has(target)) {
+          holidayCountByEmp.set(eId, (holidayCountByEmp.get(eId) || 0) + 1);
+          noteWeekendWork(eId, target);
+        }
+        names?.push(emp.name);
+      }
+    }
+  }
+
   const perDate = dayInfos.map(info => ({
     date: info.dateStr,
     recommended: info.recommended,
