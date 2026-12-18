@@ -42,7 +42,8 @@ import {
   createAuthUser,
   updateAuthPassword,
   callSyncMyClaims,
-  refreshIdToken
+  refreshIdToken,
+  onAuthChange
 } from './firebase';
 import AuditLogView from './components/AuditLogView';
 import GroupEventModal from './components/GroupEventModal';
@@ -193,6 +194,23 @@ function App() {
   
   // Validering av norske arbeidslover
   const { validate } = useWorkLawValidation(shifts, holidaysObj, departments);
+
+  // Synka custom claims (admin/superadmin) ved hver sesjonsstart — også når brukeren
+  // gjenopprettes fra localStorage (onAuthStateChanged). Ellers kan en gammel ID-token
+  // uten admin-claim brukes mot de hardede Firestore-reglene, og skriv på shifts feiler
+  // med "Missing or insufficient permissions" selv om brukeren er admin.
+  useEffect(() => {
+    const unsub = onAuthChange(async (u) => {
+      if (!u) return;
+      try {
+        await callSyncMyClaims();
+        await refreshIdToken();
+      } catch (e) {
+        console.error('Kunne ikke synke claims ved sesjonsstart:', e);
+      }
+    });
+    return () => unsub();
+  }, []);
 
   // Load user from localStorage on initial render
   useEffect(() => {
