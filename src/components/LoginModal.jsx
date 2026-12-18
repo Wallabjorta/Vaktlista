@@ -4,6 +4,7 @@ import { sendPasswordResetEmailByAddress } from '../firebase';
 function LoginModal({ employees, onLogin, onClose }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const handleForgotPassword = async () => {
     const selectedUser = employees.find(emp => emp.id === email);
@@ -24,7 +25,6 @@ function LoginModal({ employees, onLogin, onClose }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (busy) return;
-    setBusy(true);
     if (!email) {
       alert('Velg en ansatt!');
       return;
@@ -38,6 +38,7 @@ function LoginModal({ employees, onLogin, onClose }) {
       alert('Passord er pkrevd!');
       return;
     }
+    setBusy(true);
     try {
       await onLogin(email, password);
     } finally {
