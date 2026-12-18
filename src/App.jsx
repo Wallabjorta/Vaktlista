@@ -44,7 +44,8 @@ import {
   callSyncMyClaims,
   refreshIdToken,
   onAuthChange,
-  sendPasswordResetEmailByAddress
+  sendPasswordResetEmailByAddress,
+  callResetAuthPassword
 } from './firebase';
 import AuditLogView from './components/AuditLogView';
 import GroupEventModal from './components/GroupEventModal';
@@ -307,27 +308,30 @@ function App() {
               // Auth-konto finnes med annet passord enn ansattkortet, ELLER passordet er for
               // svakt for Firebase Auth (minst 6 tegn) — reset via e-post i begge tilfeller.
               let resetSent = false;
+              let tempPassword = null;
               try {
                 await sendPasswordResetEmailByAddress(authEmail);
                 resetSent = true;
               } catch (re) {
                 if (re && re.code === 'auth/user-not-found' && e2.code === 'auth/weak-password') {
-                  // Konto finnes ikke ennå OG passordet er for svakt til å opprette det:
-                  // opprett konto med midlertidig sterkt passord, så sendes reset-lenke.
-                  const temp = 'Tmp-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+                  // Konto finnes ikke ennå OG passordet er for svakt: opprett konto med
+                  // midlertidig sterkt passord og vis det (e-postløs fallback — ingen mail kreves).
+                  tempPassword = 'Tmp-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
                   try {
-                    await createAuthUser(authEmail, temp);
-                    await sendPasswordResetEmailByAddress(authEmail);
+                    await createAuthUser(authEmail, tempPassword);
                     resetSent = true;
-                  } catch (re2) { console.error('Temp-konto/reset feilet:', re2); }
+                  } catch (re2) { console.error('Temp-konto feilet:', re2); tempPassword = null; }
                 }
               }
-              if (resetSent) {
+              if (resetSent || tempPassword) {
                 alert(
                   (e2.code === 'auth/weak-password'
                     ? 'Passordet på ansattkortet er for kort for innloggingssystemet (minst 6 tegn). '
                     : 'Passordet på ansattkortet er riktig, men innloggingssystemet har et annet passord for ' + authEmail + '. ')
-                  + '\n\nEn tilbakestillingslenke er sendt til e-posten — åpne den, sett nytt passord (minst 6 tegn) og logg inn på nytt. Passordet på ansattkortet synkroniseres automatisk ved innlogging.'
+                  + (tempPassword
+                    ? '\n\nIngen e-post nødvendig: vi opprettet innloggingskontoen med midlertidig passord: ' + tempPassword + '\nLogg inn med DET nå, og bytt deretter passord via «Endre passord».'
+                    : '\n\nEn tilbakestillingslenke er sendt til e-posten (sjekk også søppelpost) — åpne den, sett nytt passord (minst 6 tegn) og logg inn på nytt.')
+                  + '\n\nPassordet på ansattkortet synkroniseres automatisk ved innlogging.'
                 );
                 return false;
               }
@@ -1379,6 +1383,7 @@ function App() {
           currentUser={currentUser}
           onSave={handleSaveEmployee}
           onClose={() => setShowEditEmployeeModal(false)}
+          onResetAuthPassword={async (email, pw) => { await callResetAuthPassword(email, pw); }}
         />
       )}
 
