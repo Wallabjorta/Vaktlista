@@ -266,16 +266,25 @@ function ShiftCalendar({
   }, [mobileDateStr, weekDates, currentDate]);
 
   const mobileDateStrEff = mobileDate ? toLocalYMD(mobileDate) : '';
-  const mobileDayIdx = weekDates.findIndex(d => mobileDate && toLocalYMD(d) === toLocalYMD(mobileDate));
-  const mobileDayGroupEvents = useMemo(() => {
-    if (!mobileDateStrEff) return [];
-    return (groupEvents || []).filter(ev => {
+  // Gruppeevents per dag i aktuell vecka (visas som prickar i mobilvyns dagskolumner)
+  const groupEventsByDay = useMemo(() => {
+    const m = new Map(weekDates.map(d => [toLocalYMD(d), []]));
+    for (const ev of groupEvents || []) {
       const from = ev.pickupDate || ev.dropoffDate;
       const to = ev.dropoffDate || ev.pickupDate;
-      if (!from || !to) return false;
-      return mobileDateStrEff >= from && mobileDateStrEff <= to;
-    });
-  }, [groupEvents, mobileDateStrEff]);
+      if (!from || !to) continue;
+      for (const ds of m.keys()) {
+        if (ds >= from && ds <= to) m.get(ds).push(ev);
+      }
+    }
+    return m;
+  }, [groupEvents, weekDates]);
+  // Mobilvyn är en horisontellt scrollbar veckovy — refs för att scrolla till vald dag
+  const dayColRefs = useRef({});
+  useEffect(() => {
+    const el = dayColRefs.current[mobileDateStrEff];
+    if (el) el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }, [mobileDateStrEff]);
 
   const formatDetailDate = (dateStr) => {
     if (!dateStr) return '';
@@ -477,11 +486,12 @@ function ShiftCalendar({
 
       {/* Mobil (under md): ukesstrimmel + én dag om gangen */}
       <div className="md:hidden">
+        {/* Sticky topp: ukesstrimmel (alla 7 dagar syns = översikt) + uke-navigering */}
         <div className="sticky top-0 z-20 bg-gray-50 border-b shadow-sm">
           <div className="flex">
             {weekDates.map((d, i) => {
               const ds = toLocalYMD(d);
-              const selected = mobileDate && ds === toLocalYMD(mobileDate);
+              const selected = mobileDate && ds === mobileDateStrEff;
               const today = ds === toLocalYMD(new Date());
               const hol = isHoliday(ds);
               const sun = isSunday(d);
@@ -508,148 +518,150 @@ function ShiftCalendar({
             <button onClick={() => onNavigateWeek && onNavigateWeek(-7)} className="px-2 py-0.5 bg-gray-200 rounded text-xs hover:bg-gray-300">‹ Uke</button>
             <button onClick={() => onNavigateWeek && onNavigateWeek('today')} className="px-2 py-0.5 bg-blue-600 text-white rounded text-xs hover:bg-blue-700">Idag</button>
             <button onClick={() => onNavigateWeek && onNavigateWeek(7)} className="px-2 py-0.5 bg-gray-200 rounded text-xs hover:bg-gray-300">Uke ›</button>
-          </div>
-          <div className="flex items-center gap-2 px-2 py-1 bg-white border-t">
-            <button
-              disabled={mobileDayIdx <= 0}
-              onClick={() => mobileDayIdx > 0 && setMobileDateStr(toLocalYMD(weekDates[mobileDayIdx - 1]))}
-              className="px-3 py-1 bg-gray-200 rounded text-base leading-none disabled:opacity-40 shrink-0"
-              title="Forrige dag"
-            >‹</button>
-            <div className="flex-1 text-center min-w-0">
-              <div className="text-sm font-semibold text-gray-800 truncate capitalize">
-                {mobileDate && mobileDate.toLocaleDateString('no-NO', { weekday: 'long', day: 'numeric', month: 'long' })}
-              </div>
-              <div className="text-[11px] text-gray-500">
-                Uke {mobileDate && getWeekNumber(mobileDate)}
-                {isHoliday(mobileDateStrEff) && <span className="ml-1 text-red-600 font-semibold">· Helligdag</span>}
-                {mobileDate && isSunday(mobileDate) && !isHoliday(mobileDateStrEff) && <span className="ml-1 text-red-500">· Søndag</span>}
-              </div>
-            </div>
-            <button
-              disabled={mobileDayIdx < 0 || mobileDayIdx >= weekDates.length - 1}
-              onClick={() => mobileDayIdx >= 0 && mobileDayIdx < weekDates.length - 1 && setMobileDateStr(toLocalYMD(weekDates[mobileDayIdx + 1]))}
-              className="px-3 py-1 bg-gray-200 rounded text-base leading-none disabled:opacity-40 shrink-0"
-              title="Neste dag"
-            >›</button>
+            <span className="text-[10px] text-gray-500 ml-1">Uke {mobileDate && getWeekNumber(mobileDate)}</span>
+            {currentUser?.isAdmin && onAddGroupEvent && (
+              <button onClick={onAddGroupEvent} className="px-2 py-0.5 bg-purple-600 text-white rounded text-xs hover:bg-purple-700">+ Gruppe</button>
+            )}
           </div>
         </div>
 
-        {mobileDayGroupEvents.length > 0 && (
-          <div className="px-2 py-1 bg-purple-50 border-b flex items-center gap-1 flex-wrap">
-            <span className="text-[10px] font-semibold uppercase text-purple-800 mr-1">Grupper</span>
-            {mobileDayGroupEvents.map(ev => (
-              <button
-                key={ev.id}
-                onClick={() => setMobileGroupEvent(ev)}
-                className="px-1.5 py-0.5 rounded text-white text-[10px] max-w-full truncate"
-                style={{ backgroundColor: ev.color || '#8B5CF6' }}
-                title={`${ev.groupName}${ev.participants != null ? ` (${ev.participants})` : ''}: henter ${ev.pickupDate || '—'}${ev.pickupTime ? ' kl. ' + ev.pickupTime : ''}, leverer ${ev.dropoffDate || '—'}${ev.dropoffTime ? ' kl. ' + ev.dropoffTime : ''}`}
-              >
-                {ev.pickupTime ? `ut ${ev.pickupTime} ` : ''}{ev.groupName}{ev.participants != null ? ` (${ev.participants})` : ''}{ev.dropoffTime ? ` inn ${ev.dropoffTime}` : ''}
-              </button>
-            ))}
-            {currentUser?.isAdmin && onAddGroupEvent && (
-              <button onClick={onAddGroupEvent} className="px-1.5 py-0.5 bg-purple-600 text-white rounded text-[10px] hover:bg-purple-700">+ Gruppe</button>
-            )}
-          </div>
-        )}
-
-        {categoryGroups.map(([category, categoryEmployees]) => (
-          <div key={`m-${category}`}>
-            <div className="bg-gray-700 text-white px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide">
-              {category}
-            </div>
-            {categoryEmployees.map((employee) => {
-              const shiftsForDay = shiftsForCell(category, employee.id, mobileDateStrEff);
-              const holiday = isHoliday(mobileDateStrEff);
-              const vacation = isVacation(mobileDateStrEff);
-              const sunday = mobileDate ? isSunday(mobileDate) : false;
-              const isToday = mobileDate ? mobileDate.toDateString() === new Date().toDateString() : false;
-              let bgStyle = { backgroundColor: 'white' };
-              if (isToday) bgStyle = { backgroundColor: '#f3f4f6' };
-              else if (holiday) bgStyle = { backgroundColor: holidayColor };
-              else if (sunday) bgStyle = { backgroundColor: sundayColor };
-              else if (vacation) bgStyle = { backgroundColor: vacationColor };
-              const isSelected = isDateSelected(mobileDateStrEff, employee.id);
-              const hasShift = shiftsForDay.length > 0;
-              return (
-                <div key={`${category}-${employee.id}`} className="flex border-b last:border-b-0">
-                  <div className="w-24 shrink-0 px-1.5 py-1 border-r bg-gray-50 flex items-center">
-                    <div className="flex items-center gap-1 text-[11px] truncate w-full">
-                      <span className="truncate">{employee.name}</span>
-                      {employee.isAdmin && <span className="text-[9px] bg-yellow-100 text-yellow-800 px-1 rounded shrink-0">Admin</span>}
-                    </div>
-                  </div>
-                  <div
-                    className="flex-1 p-0.5 flex flex-col gap-0.5 min-h-[1.9rem]"
-                    style={{ ...bgStyle, ...(isSelected ? { backgroundColor: '#DBEAFE' } : {}) }}
-                    onClick={(e) => {
-                      if (currentUser?.isAdmin && !hasShift) handleDateClick(mobileDateStrEff, employee.id, e);
-                    }}
-                  >
-                    {hasShift ? (
-                      shiftsForDay.map((shift, i) => {
-                        const dept = (departments || []).find(d => d && d.id === shift.departmentId);
-                        const deptName = dept ? dept.name : shift.departmentId;
-                        const deptColor = dept ? dept.color : '#3B82F6';
-                        return (
-                          <div
-                            key={i}
-                            className="flex items-center gap-1 rounded px-1 py-0.5 text-white text-[10px] font-medium"
-                            style={{ backgroundColor: deptColor }}
-                          >
+        {/* Horisontellt scrollbar kompakt veckovy — svep för att se alla dagar */}
+        <div className="overflow-x-auto">
+          <table className="border-separate" style={{ borderSpacing: 0 }}>
+            <thead>
+              <tr>
+                <th className="sticky left-0 z-10 bg-gray-50 border-r p-1 w-[92px] min-w-[92px] text-left text-[10px] uppercase text-gray-500">
+                  Ansatt
+                </th>
+                {weekDates.map((d, i) => {
+                  const ds = toLocalYMD(d);
+                  const selected = ds === mobileDateStrEff;
+                  const today = ds === toLocalYMD(new Date());
+                  const hol = isHoliday(ds);
+                  const sun = isSunday(d);
+                  const showMonth = i === 0 || d.getMonth() !== weekDates[i - 1].getMonth();
+                  let bg = 'bg-gray-50';
+                  if (hol) bg = 'bg-red-300';
+                  else if (sun) bg = 'bg-red-200';
+                  if (today && !selected) bg = 'bg-gray-200';
+                  if (selected) bg = 'bg-blue-600';
+                  const todaysEvents = groupEventsByDay.get(ds) || [];
+                  return (
+                    <th
+                      key={ds}
+                      ref={el => { dayColRefs.current[ds] = el; }}
+                      className={`border-r last:border-r-0 p-0.5 text-center min-w-[64px] w-[64px] ${bg}`}
+                    >
+                      <div className={`text-[9px] uppercase ${selected ? 'text-blue-100' : 'text-gray-500'}`}>
+                        {d.toLocaleDateString('no-NO', { weekday: 'short' })}
+                      </div>
+                      <div className={`text-xs font-bold ${selected ? 'text-white' : 'text-gray-800'}`}>
+                        {d.getDate()}{showMonth ? ` ${d.toLocaleDateString('no-NO', { month: 'short' })}` : ''}
+                      </div>
+                      {todaysEvents.length > 0 && (
+                        <div className="flex justify-center gap-0.5 mt-0.5">
+                          {todaysEvents.slice(0, 3).map(ev => (
                             <button
-                              className="flex-1 text-left truncate"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setShiftDetail({ shift, employeeName: employee.name, dateStr: mobileDateStrEff });
-                              }}
-                              title={`${shift.startTime}-${shift.endTime} (${deptName})${shift.comment ? `: ${shift.comment}` : ''}`}
-                            >
-                              {deptName === 'Fri' ? 'Fri' : deptName === 'Ferie' ? 'Ferie' : `${shift.startTime}–${shift.endTime} · ${deptName}`}
-                            </button>
-                            {shift.comment && <span title={shift.comment} className="shrink-0">💬</span>}
-                            {currentUser?.isAdmin && (
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onEditShift(shift, employee.name);
-                                }}
-                                className="w-4 h-4 shrink-0 bg-white bg-opacity-80 text-gray-800 rounded text-[9px] leading-none flex items-center justify-center"
-                                title="Rediger"
-                              >
-                                ✎
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })
-                    ) : (
-                      currentUser?.isAdmin ? (
-                        isSelected ? (
-                          <span className="text-xs text-blue-700 px-1">Valgt</span>
-                        ) : (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onAddShift(employee.id, mobileDateStrEff, selectedDepartment);
-                            }}
-                            className="text-xs text-blue-600 hover:text-blue-800 text-left px-1"
-                          >
-                            + Legg til
-                          </button>
-                        )
-                      ) : (
-                        <span className="text-gray-300 text-xs px-1">—</span>
-                      )
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ))}
+                              key={ev.id}
+                              onClick={() => setMobileGroupEvent(ev)}
+                              className="w-3 h-3 rounded-full"
+                              style={{ backgroundColor: ev.color || '#8B5CF6' }}
+                              title={`${ev.groupName}${ev.participants != null ? ` (${ev.participants})` : ''}: henter ${ev.pickupDate || '—'}${ev.pickupTime ? ' kl. ' + ev.pickupTime : ''}, leverer ${ev.dropoffDate || '—'}${ev.dropoffTime ? ' kl. ' + ev.dropoffTime : ''}`}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {categoryGroups.flatMap(([category, categoryEmployees]) => [
+                <tr key={`m-cat-${category}`} className="bg-gray-700 text-white">
+                  <td className="sticky left-0 z-10 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide" style={{ backgroundColor: '#374151' }}>
+                    {category}
+                  </td>
+                  <td colSpan={weekDates.length} style={{ backgroundColor: '#374151' }} />
+                </tr>,
+                ...categoryEmployees.map((employee) => (
+                  <tr key={`m-${category}-${employee.id}`} className="border-b last:border-b-0">
+                    <td className="sticky left-0 z-10 bg-gray-50 border-r px-1 py-0.5 w-[92px] min-w-[92px]">
+                      <div className="flex items-center gap-1 text-[11px] truncate">
+                        <span className="truncate">{employee.name}</span>
+                        {employee.isAdmin && <span className="text-[9px] bg-yellow-100 text-yellow-800 px-1 rounded shrink-0">Admin</span>}
+                      </div>
+                    </td>
+                    {weekDates.map((d) => {
+                      const ds = toLocalYMD(d);
+                      const shiftsForDay = shiftsForCell(category, employee.id, ds);
+                      const holiday = isHoliday(ds);
+                      const vacation = isVacation(ds);
+                      const sunday = isSunday(d);
+                      const isToday = ds === toLocalYMD(new Date());
+                      let bgStyle = { backgroundColor: 'white' };
+                      if (isToday) bgStyle = { backgroundColor: '#f3f4f6' };
+                      else if (holiday) bgStyle = { backgroundColor: holidayColor };
+                      else if (sunday) bgStyle = { backgroundColor: sundayColor };
+                      else if (vacation) bgStyle = { backgroundColor: vacationColor };
+                      const isSelected = isDateSelected(ds, employee.id);
+                      const hasShift = shiftsForDay.length > 0;
+                      return (
+                        <td
+                          key={ds}
+                          className="border-r border-b p-0.5 h-8 min-w-[64px] w-[64px] align-top text-[9px]"
+                          style={{ ...bgStyle, ...(isSelected ? { backgroundColor: '#DBEAFE' } : {}) }}
+                          onClick={(e) => {
+                            if (currentUser?.isAdmin && !hasShift) handleDateClick(ds, employee.id, e);
+                          }}
+                        >
+                          {hasShift ? (
+                            shiftsForDay.map((shift, i) => {
+                              const dept = (departments || []).find(dd => dd && dd.id === shift.departmentId);
+                              const deptName = dept ? dept.name : shift.departmentId;
+                              const deptColor = dept ? dept.color : '#3B82F6';
+                              return (
+                                <button
+                                  key={i}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShiftDetail({ shift, employeeName: employee.name, dateStr: ds });
+                                  }}
+                                  className="w-full text-left rounded px-1 py-0.5 mb-0.5 text-white font-medium truncate"
+                                  style={{ backgroundColor: deptColor }}
+                                  title={`${shift.startTime}-${shift.endTime} (${deptName})${shift.comment ? `: ${shift.comment}` : ''}${currentUser?.isSuperadmin && shift.autoFilled ? ' (auto-utfylt)' : ''}`}
+                                >
+                                  {deptName === 'Fri' ? 'Fri' : deptName === 'Ferie' ? 'Ferie' : `${shift.startTime}–${shift.endTime}`}{shift.comment ? ' 💬' : ''}
+                                </button>
+                              );
+                            })
+                          ) : (
+                            currentUser?.isAdmin ? (
+                              isSelected ? (
+                                <span className="text-[9px] text-blue-700">Valgt</span>
+                              ) : (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onAddShift(employee.id, ds, selectedDepartment);
+                                  }}
+                                  className="text-[10px] text-blue-600 hover:text-blue-800 px-0.5"
+                                  title="Legg til"
+                                >
+                                  +
+                                </button>
+                              )
+                            ) : null
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))
+              ])}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {mobileGroupEvent && (
