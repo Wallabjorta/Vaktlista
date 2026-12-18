@@ -1020,6 +1020,133 @@ export const generateAutoFill = ({
     }
   }
 
+  // Pass 3d: minst 2 SAMMANHÄNGANDE fridagar per vecka för fasta anställda (per Bjørn:
+  // "enstaka dagar fri" är inte OK). Flytta en kant-dag från någon som saknar 2-fridagar-rad
+  // till den minst belastade andra fasta som kan ta den (hårda regler gäller).
+  {
+    const hasTwoFreeRun = (empId, wk) => {
+      const wds = weekDatesMap.get(wk);
+      if (!wds) return true;
+      const busy = busyDatesByEmp.get(String(empId)) || new Set();
+      for (let i = 0; i + 1 < wds.length; i++) {
+        const a = wds[i];
+        const [ay, am, ad] = a.split('-').map(Number);
+        const aNext = toDateStr(new Date(ay, am - 1, ad + 1));
+        if (!busy.has(a) && !busy.has(aNext)) return true;
+      }
+      return false;
+    };
+    for (const [wk, wds] of weekDatesMap) {
+      let guard = 0;
+      while (guard++ < 20) {
+        const faste = candidates.filter(e => !weekendOnly.has(String(e.id)));
+        const needy = faste.find(emp => !hasTwoFreeRun(emp.id, wk));
+        if (!needy) break;
+        const aId = String(needy.id);
+        const busyA = busyDatesByEmp.get(aId) || new Set();
+        // kant-dagar först (så vi inte splittar block)
+        const myDays = edgeFirst(aId, wds.filter(ds => busyA.has(ds)));
+        let moved = false;
+        for (const ds of myDays) {
+          const info = dayInfoByDate.get(ds);
+          if (!info) continue;
+          // mottagare: fast, ikke pair-kritisk på ds, innenfor regler
+          const receivers = candidates
+            .filter(e => !weekendOnly.has(String(e.id)) && String(e.id) !== aId)
+            .filter(e => !(busyDatesByEmp.get(String(e.id)) || new Set()).has(ds))
+            .filter(e => (info.isWeekend || info.isHoliday || isJuleferie(ds) || highSeasonWeek(wk) || !weekendOnly.has(String(e.id))))
+            .filter(e => (workDaysByEmpWeek.get(`${e.id}_${wk}`) || 0) < MAX_DAYS_PER_WEEK)
+            .filter(e => weekendOk(e.id, info))
+            .filter(e => consecOk(e.id, ds))
+            .filter(e => {
+              if (pairEmps.length === 0) return true;
+              const bId = String(e.id);
+              return pairEmps.some(pe => String(pe.id) === bId) ||
+                pairEmps.some(pe => String(pe.id) !== aId && runBusyByEmpDate.has(`${pe.id}_${ds}`));
+            })
+            .sort((x, y) => ((workDaysByEmpWeek.get(`${x.id}_${wk}`) || 0) - (workDaysByEmpWeek.get(`${y.id}_${wk}`) || 0)));
+          const recv = receivers[0];
+          if (!recv) continue;
+          const bId = String(recv.id);
+          const ai = assignments.findIndex(x => String(x.employeeId) === aId && x.date === ds);
+          if (ai < 0) continue;
+          assignments[ai].employeeId = recv.id;
+          assignments[ai].employeeName = recv.name;
+          busyA.delete(ds);
+          busyByEmpDate.delete(`${aId}_${ds}`);
+          runBusyByEmpDate.delete(`${aId}_${ds}`);
+          noteBusy(bId, ds);
+          busyByEmpDate.add(`${bId}_${ds}`);
+          runBusyByEmpDate.add(`${bId}_${ds}`);
+          workDaysByEmpWeek.set(`${aId}_${wk}`, (workDaysByEmpWeek.get(`${aId}_${wk}`) || 1) - 1);
+          workDaysByEmpWeek.set(`${bId}_${wk}`, (workDaysByEmpWeek.get(`${bId}_${wk}`) || 0) + 1);
+          plannedCount.set(aId, (plannedCount.get(aId) || 1) - 1);
+          plannedCount.set(bId, (plannedCount.get(bId) || 0) + 1);
+          if (weekendIdx.has(ds)) {
+            holidayCountByEmp.set(aId, (holidayCountByEmp.get(aId) || 1) - 1);
+            holidayCountByEmp.set(bId, (holidayCountByEmp.get(bId) || 0) + 1);
+            noteWeekendWork(bId, ds);
+          }
+          const names = namesByDate.get(ds);
+          const ni = names ? names.indexOf(needy.name) : -1;
+          if (ni >= 0) names[ni] = recv.name; else names?.push(recv.name);
+          if (hasTwoFreeRun(aId, wk)) { moved = true; break; }
+        }
+        if (!moved) break;
+      }
+    }
+  }
+
+  // Pass 3e: söndagar ska växlas mellan parmedlemmar även efter rebalans — om samma
+  // parmedlem har två söndagar i rad, flytta den senare till den andra (om regler tillåter).
+  if (pairEmps.length > 0) {
+    const sundays = [...weekendDates].filter(ds => {
+      const [y, m, d] = ds.split('-').map(Number);
+      return new Date(y, m - 1, d).getDay() === 0 && dayInfoByDate.has(ds);
+    });
+    for (let i = 1; i < sundays.length; i++) {
+      const prev = sundays[i - 1];
+      const cur = sundays[i];
+      const curWorkers = pairEmps.filter(pe => (busyDatesByEmp.get(String(pe.id)) || new Set()).has(cur));
+      const prevWorker = pairEmps.find(pe => (busyDatesByEmp.get(String(pe.id)) || new Set()).has(prev));
+      if (!prevWorker || curWorkers.length === 0) continue;
+      if (!curWorkers.some(w => String(w.id) === String(prevWorker.id))) continue; // redan växlat
+      const other = pairEmps.find(pe => String(pe.id) !== String(prevWorker.id));
+      if (!other) continue;
+      const oId = String(other.id);
+      const info = dayInfoByDate.get(cur);
+      const wk = weekKeyFor(info.date);
+      if (!info) continue;
+      if ((workDaysByEmpWeek.get(`${oId}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) continue;
+      if (!weekendOk(oId, info)) continue;
+      if (!consecOk(oId, cur)) continue;
+      if ((busyDatesByEmp.get(oId) || new Set()).has(cur)) continue;
+      // flytt en av nuvarande par-arbetarna på cur till other
+      const donor = curWorkers[0];
+      const dId = String(donor.id);
+      const ai = assignments.findIndex(x => String(x.employeeId) === dId && x.date === cur);
+      if (ai < 0) continue;
+      assignments[ai].employeeId = other.id;
+      assignments[ai].employeeName = other.name;
+      busyDatesByEmp.get(dId)?.delete(cur);
+      busyByEmpDate.delete(`${dId}_${cur}`);
+      runBusyByEmpDate.delete(`${dId}_${cur}`);
+      noteBusy(oId, cur);
+      busyByEmpDate.add(`${oId}_${cur}`);
+      runBusyByEmpDate.add(`${oId}_${cur}`);
+      workDaysByEmpWeek.set(`${dId}_${wk}`, (workDaysByEmpWeek.get(`${dId}_${wk}`) || 1) - 1);
+      workDaysByEmpWeek.set(`${oId}_${wk}`, (workDaysByEmpWeek.get(`${oId}_${wk}`) || 0) + 1);
+      plannedCount.set(dId, (plannedCount.get(dId) || 1) - 1);
+      plannedCount.set(oId, (plannedCount.get(oId) || 0) + 1);
+      holidayCountByEmp.set(dId, (holidayCountByEmp.get(dId) || 1) - 1);
+      holidayCountByEmp.set(oId, (holidayCountByEmp.get(oId) || 0) + 1);
+      noteWeekendWork(oId, cur);
+      const names = namesByDate.get(cur);
+      const ni = names ? names.indexOf(donor.name) : -1;
+      if (ni >= 0) names[ni] = other.name; else names?.push(other.name);
+    }
+  }
+
   const perDate = dayInfos.map(info => ({
     date: info.dateStr,
     recommended: info.recommended,
