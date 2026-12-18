@@ -479,12 +479,13 @@ function ShiftCalendar({
       <div className="md:hidden">
         <div className="sticky top-0 z-20 bg-gray-50 border-b shadow-sm">
           <div className="flex">
-            {weekDates.map((d) => {
+            {weekDates.map((d, i) => {
               const ds = toLocalYMD(d);
               const selected = mobileDate && ds === toLocalYMD(mobileDate);
               const today = ds === toLocalYMD(new Date());
               const hol = isHoliday(ds);
               const sun = isSunday(d);
+              const showMonth = i === 0 || d.getMonth() !== weekDates[i - 1].getMonth();
               let bg = 'bg-white';
               if (hol) bg = 'bg-red-300';
               else if (sun) bg = 'bg-red-200';
@@ -494,43 +495,48 @@ function ShiftCalendar({
                 <button
                   key={ds}
                   onClick={() => setMobileDateStr(ds)}
-                  className={`flex-1 py-1.5 text-center border-r last:border-r-0 text-[11px] leading-tight ${bg} ${selected ? 'text-white font-bold' : 'text-gray-700'}`}
+                  className={`flex-1 py-2 text-center border-r last:border-r-0 leading-tight ${bg} ${selected ? 'text-white font-bold' : 'text-gray-700'}`}
                 >
-                  <div className="capitalize">{d.toLocaleDateString('no-NO', { weekday: 'short' })}</div>
-                  <div className="font-semibold text-xs">{d.getDate()}.{d.getMonth() + 1}.</div>
+                  <div className="text-[10px] uppercase">{d.toLocaleDateString('no-NO', { weekday: 'short' })}</div>
+                  <div className="text-base font-bold">{d.getDate()}</div>
+                  {showMonth && <div className="text-[9px]">{d.toLocaleDateString('no-NO', { month: 'short' })}</div>}
                 </button>
               );
             })}
           </div>
-          <div className="flex items-center justify-between gap-1 px-2 py-1 bg-gray-100 border-t">
-            <div className="flex gap-1">
-              <button onClick={() => onNavigateWeek && onNavigateWeek(-7)} className="px-2 py-0.5 bg-gray-200 rounded text-xs hover:bg-gray-300">‹ Uke</button>
-              <button onClick={() => onNavigateWeek && onNavigateWeek('today')} className="px-2 py-0.5 bg-blue-600 text-white rounded text-xs hover:bg-blue-700">Idag</button>
-              <button onClick={() => onNavigateWeek && onNavigateWeek(7)} className="px-2 py-0.5 bg-gray-200 rounded text-xs hover:bg-gray-300">Uke ›</button>
+          <div className="flex items-center justify-center gap-1 px-2 py-1 bg-gray-100 border-t">
+            <button onClick={() => onNavigateWeek && onNavigateWeek(-7)} className="px-2 py-0.5 bg-gray-200 rounded text-xs hover:bg-gray-300">‹ Uke</button>
+            <button onClick={() => onNavigateWeek && onNavigateWeek('today')} className="px-2 py-0.5 bg-blue-600 text-white rounded text-xs hover:bg-blue-700">Idag</button>
+            <button onClick={() => onNavigateWeek && onNavigateWeek(7)} className="px-2 py-0.5 bg-gray-200 rounded text-xs hover:bg-gray-300">Uke ›</button>
+          </div>
+          <div className="flex items-center gap-2 px-2 py-1 bg-white border-t">
+            <button
+              disabled={mobileDayIdx <= 0}
+              onClick={() => mobileDayIdx > 0 && setMobileDateStr(toLocalYMD(weekDates[mobileDayIdx - 1]))}
+              className="px-3 py-1 bg-gray-200 rounded text-base leading-none disabled:opacity-40 shrink-0"
+              title="Forrige dag"
+            >‹</button>
+            <div className="flex-1 text-center min-w-0">
+              <div className="text-sm font-semibold text-gray-800 truncate capitalize">
+                {mobileDate && mobileDate.toLocaleDateString('no-NO', { weekday: 'long', day: 'numeric', month: 'long' })}
+              </div>
+              <div className="text-[11px] text-gray-500">
+                Uke {mobileDate && getWeekNumber(mobileDate)}
+                {isHoliday(mobileDateStrEff) && <span className="ml-1 text-red-600 font-semibold">· Helligdag</span>}
+                {mobileDate && isSunday(mobileDate) && !isHoliday(mobileDateStrEff) && <span className="ml-1 text-red-500">· Søndag</span>}
+              </div>
             </div>
-            <div className="text-[11px] text-gray-600 font-medium truncate text-center">
-              {mobileDate && mobileDate.toLocaleDateString('no-NO', { weekday: 'long', day: 'numeric', month: 'short' })}
-              {mobileDate && ` · Uke ${getWeekNumber(mobileDate)}`}
-              {isHoliday(mobileDateStrEff) && <span className="ml-1 text-red-600 font-semibold">Helligdag</span>}
-              {mobileDate && isSunday(mobileDate) && !isHoliday(mobileDateStrEff) && <span className="ml-1 text-red-500">Søndag</span>}
-            </div>
-            <div className="flex gap-1">
-              <button
-                disabled={mobileDayIdx <= 0}
-                onClick={() => mobileDayIdx > 0 && setMobileDateStr(toLocalYMD(weekDates[mobileDayIdx - 1]))}
-                className="px-2 py-0.5 bg-gray-200 rounded text-xs disabled:opacity-40"
-              >‹ Dag</button>
-              <button
-                disabled={mobileDayIdx < 0 || mobileDayIdx >= weekDates.length - 1}
-                onClick={() => mobileDayIdx >= 0 && mobileDayIdx < weekDates.length - 1 && setMobileDateStr(toLocalYMD(weekDates[mobileDayIdx + 1]))}
-                className="px-2 py-0.5 bg-gray-200 rounded text-xs disabled:opacity-40"
-              >Dag ›</button>
-            </div>
+            <button
+              disabled={mobileDayIdx < 0 || mobileDayIdx >= weekDates.length - 1}
+              onClick={() => mobileDayIdx >= 0 && mobileDayIdx < weekDates.length - 1 && setMobileDateStr(toLocalYMD(weekDates[mobileDayIdx + 1]))}
+              className="px-3 py-1 bg-gray-200 rounded text-base leading-none disabled:opacity-40 shrink-0"
+              title="Neste dag"
+            >›</button>
           </div>
         </div>
 
         {mobileDayGroupEvents.length > 0 && (
-          <div className="px-2 py-1.5 bg-purple-50 border-b flex items-center gap-1 flex-wrap">
+          <div className="px-2 py-1 bg-purple-50 border-b flex items-center gap-1 flex-wrap">
             <span className="text-[10px] font-semibold uppercase text-purple-800 mr-1">Grupper</span>
             {mobileDayGroupEvents.map(ev => (
               <button
@@ -551,7 +557,7 @@ function ShiftCalendar({
 
         {categoryGroups.map(([category, categoryEmployees]) => (
           <div key={`m-${category}`}>
-            <div className="bg-gray-700 text-white px-2 py-1 text-xs font-semibold uppercase tracking-wide">
+            <div className="bg-gray-700 text-white px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide">
               {category}
             </div>
             {categoryEmployees.map((employee) => {
@@ -569,14 +575,14 @@ function ShiftCalendar({
               const hasShift = shiftsForDay.length > 0;
               return (
                 <div key={`${category}-${employee.id}`} className="flex border-b last:border-b-0">
-                  <div className="w-28 shrink-0 px-2 py-1.5 border-r bg-gray-50 flex items-center">
-                    <div className="flex items-center gap-1 text-xs truncate w-full">
+                  <div className="w-24 shrink-0 px-1.5 py-1 border-r bg-gray-50 flex items-center">
+                    <div className="flex items-center gap-1 text-[11px] truncate w-full">
                       <span className="truncate">{employee.name}</span>
                       {employee.isAdmin && <span className="text-[9px] bg-yellow-100 text-yellow-800 px-1 rounded shrink-0">Admin</span>}
                     </div>
                   </div>
                   <div
-                    className="flex-1 p-1 flex flex-col gap-1 min-h-[2.25rem]"
+                    className="flex-1 p-0.5 flex flex-col gap-0.5 min-h-[1.9rem]"
                     style={{ ...bgStyle, ...(isSelected ? { backgroundColor: '#DBEAFE' } : {}) }}
                     onClick={(e) => {
                       if (currentUser?.isAdmin && !hasShift) handleDateClick(mobileDateStrEff, employee.id, e);
@@ -590,7 +596,7 @@ function ShiftCalendar({
                         return (
                           <div
                             key={i}
-                            className="flex items-center gap-1 rounded px-1.5 py-1 text-white text-[11px] font-medium"
+                            className="flex items-center gap-1 rounded px-1 py-0.5 text-white text-[10px] font-medium"
                             style={{ backgroundColor: deptColor }}
                           >
                             <button
@@ -610,7 +616,7 @@ function ShiftCalendar({
                                   e.stopPropagation();
                                   onEditShift(shift, employee.name);
                                 }}
-                                className="w-5 h-5 shrink-0 bg-white bg-opacity-80 text-gray-800 rounded text-[10px] leading-none"
+                                className="w-4 h-4 shrink-0 bg-white bg-opacity-80 text-gray-800 rounded text-[9px] leading-none flex items-center justify-center"
                                 title="Rediger"
                               >
                                 ✎
