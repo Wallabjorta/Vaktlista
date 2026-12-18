@@ -332,8 +332,8 @@ export const generateAutoFill = ({
     dayPrio(a) - dayPrio(b) || a.dateStr.localeCompare(b.dateStr));
 
   // HØYSESONG per uke: ukedagsbehovet (etter eksisterende vakter) per fast ansatt
-  // > 3.5 → ekstra/helgansatte FÅR jobbe ukedager denne uken (for å fylle behovet).
-  // Terskel 3.5 (ikke 3): desember-uker med ~3.5 ukedager per fast ansatt telles
+  // > 4.5 → ekstra/helgansatte FÅR jobbe ukedager denne uken (for å fylle behovet).
+  // Terskel 4.5 (ikke 3): desember-uker med ~4.5 ukedager per fast ansatt telles
   // som LAVSESONG — ekstra skal da kun jobbe lør+søn (+helligdager/juleferie),
   // ikke ukedager (per Bjørn 2026-11-25).
   // I lavsesong gjelder fortsatt: ekstra kun lør+søn+helligdager+juleferie.
@@ -346,7 +346,7 @@ export const generateAutoFill = ({
     const remaining = Math.max(0, info.fullNeed - (info.existing0 || 0));
     weekdayNeedByWk.set(wk, (weekdayNeedByWk.get(wk) || 0) + remaining);
   }
-  const highSeasonWeek = (wk) => (weekdayNeedByWk.get(wk) || 0) / fastePoolSize > 3.5;
+  const highSeasonWeek = (wk) => (weekdayNeedByWk.get(wk) || 0) / fastePoolSize > 4.5;
 
   const namesByDate = new Map(dayInfos.map(d => [d.dateStr, []]));
   const pairEmps = (pairIds || [])
@@ -624,7 +624,7 @@ export const generateAutoFill = ({
       // i juleferien (19/12–03/01) får de jobga ALLA dagar (efter fasta, som
       // reserv), och i nödfall (relaxed) när annars 2+ vakter blir ofyllda
 // får ekstra også jobbe UKEDAGER (etter fasta, faste velges først lenger ned). Hele helger tildeles parvis.
-// aldri ukedager i LAVSESONG. I HØYSESONG (ukedagsbehov per fast ansatt > 3.5 denne uken)
+// aldri ukedager i LAVSESONG. I HØYSESONG (ukedagsbehov per fast ansatt > 4.5 denne uken)
       .filter(emp => info.isWeekend || info.isHoliday || isJuleferie(info.dateStr) || highSeason || !weekendOnly.has(String(emp.id)))
       // Hårt veckotak för ALLA: MAX_DAYS_PER_WEEK dagar/vecka. Kontraktsprocenten
       // är ett MINIMUM (se targetDaysFor/fillRatio nedan), inte ett tak — vid
@@ -705,7 +705,7 @@ export const generateAutoFill = ({
     const extras = eligible.filter(emp => weekendOnly.has(String(emp.id)));
     // I høysæsong konkurrerer ekstra på like vilkår (opp til 5 dager/uke) —
     // i lavsesong er de fortsatt RESERV etter fasta. HØYSESONG = ukedagsbehov per
-// fast ansatt > 3.5 denne uken (desember-uker med ~3.5 er lavsesong).
+// fast ansatt > 4.5 denne uken (desember-uker med ~4.5 er lavsesong).
     return pickFrom(faste) || pickFrom(extras); // FASTA FÖRST alltid; ekstra bara utöver det
   };
 
@@ -1044,8 +1044,15 @@ export const generateAutoFill = ({
         if (!needy) break;
         const aId = String(needy.id);
         const busyA = busyDatesByEmp.get(aId) || new Set();
-        // kant-dagar först (så vi inte splittar block)
-        const myDays = edgeFirst(aId, wds.filter(ds => busyA.has(ds)));
+        // välj arbetsdagar som gränsar till LEDIGA dagar först — då slås fridagar ihop
+        // till större block (och arbetsdagarna klustras också)
+        const freeEdge = (d) => {
+          const [yy, mm, dd] = d.split('-').map(Number);
+          const prev = toDateStr(new Date(yy, mm - 1, dd - 1));
+          const next = toDateStr(new Date(yy, mm - 1, dd + 1));
+          return (!busyA.has(prev) ? 1 : 0) + (!busyA.has(next) ? 1 : 0);
+        };
+        const myDays = [...wds.filter(ds => busyA.has(ds))].sort((x, y) => freeEdge(y) - freeEdge(x));
         let moved = false;
         for (const ds of myDays) {
           const info = dayInfoByDate.get(ds);
@@ -1065,6 +1072,7 @@ export const generateAutoFill = ({
                 pairEmps.some(pe => String(pe.id) !== aId && runBusyByEmpDate.has(`${pe.id}_${ds}`));
             })
             .sort((x, y) => ((workDaysByEmpWeek.get(`${x.id}_${wk}`) || 0) - (workDaysByEmpWeek.get(`${y.id}_${wk}`) || 0)));
+          if ((workDaysByEmpWeek.get(`${aId}_${wk}`) || 0) <= 3) break; // töm inte veckan helt
           const recv = receivers[0];
           if (!recv) continue;
           const bId = String(recv.id);
