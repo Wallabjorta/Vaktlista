@@ -305,37 +305,29 @@ function App() {
             await signIn(authEmail, password);
           } catch (e2) {
             if (e2 && (e2.code === 'auth/email-already-exists' || e2.code === 'auth/weak-password')) {
-              // Auth-konto finnes med annet passord enn ansattkortet, ELLER passordet er for
-              // svakt for Firebase Auth (minst 6 tegn) — reset via e-post i begge tilfeller.
-              let resetSent = false;
-              let tempPassword = null;
-              try {
-                await sendPasswordResetEmailByAddress(authEmail);
-                resetSent = true;
-              } catch (re) {
-                if (re && re.code === 'auth/user-not-found' && e2.code === 'auth/weak-password') {
-                  // Konto finnes ikke ennå OG passordet er for svakt: opprett konto med
-                  // midlertidig sterkt passord og vis det (e-postløs fallback — ingen mail kreves).
-                  tempPassword = 'Tmp-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
-                  try {
-                    await createAuthUser(authEmail, tempPassword);
-                    resetSent = true;
-                  } catch (re2) { console.error('Temp-konto feilet:', re2); tempPassword = null; }
+              if (e2.code === 'auth/weak-password') {
+                // Passordet på ansattkortet er for svakt for Firebase Auth (minst 6 tegn), så kontoen
+                // kunne ikke opprettes med det. Prøv midlertidig sterkt passord — vises direkte i alert
+                // (ingen e-post kreves; enumeration protection gjør at reset-mail ellers er taus).
+                const temp = 'Tmp-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+                try {
+                  await createAuthUser(authEmail, temp);
+                  alert('Passordet på ansattkortet er for kort for innloggingssystemet (minst 6 tegn), så vi opprettet innloggingskontoen med et midlertidig passord:\n\n' + temp + '\n\nLogg inn med DET nå, og bytt deretter passord via «Endre passord».');
+                  return false;
+                } catch (e3) {
+                  if (e3 && e3.code === 'auth/email-already-exists') {
+                    // Konto finnes allerede med et annet passord — reset via e-post (sendes faktisk når konto eksisterer)
+                    try { await sendPasswordResetEmailByAddress(authEmail); } catch (re) { console.log('reset-mail feilet:', re.code || re.message); }
+                    alert('Innloggingssystemet har allerede et annet passord for ' + authEmail + '.\n\nEn tilbakestillingslenke er sendt til e-posten (sjekk også søppelpost) — eller be en superadmin nullstille passordet ditt under «Rediger ansatt».');
+                    return false;
+                  }
+                  throw e3;
                 }
               }
-              if (resetSent || tempPassword) {
-                alert(
-                  (e2.code === 'auth/weak-password'
-                    ? 'Passordet på ansattkortet er for kort for innloggingssystemet (minst 6 tegn). '
-                    : 'Passordet på ansattkortet er riktig, men innloggingssystemet har et annet passord for ' + authEmail + '. ')
-                  + (tempPassword
-                    ? '\n\nIngen e-post nødvendig: vi opprettet innloggingskontoen med midlertidig passord: ' + tempPassword + '\nLogg inn med DET nå, og bytt deretter passord via «Endre passord».'
-                    : '\n\nEn tilbakestillingslenke er sendt til e-posten (sjekk også søppelpost) — åpne den, sett nytt passord (minst 6 tegn) og logg inn på nytt.')
-                  + '\n\nPassordet på ansattkortet synkroniseres automatisk ved innlogging.'
-                );
-                return false;
-              }
-              throw e2;
+              // email-already-exists: konto finnes med annet passord enn ansattkortet
+              try { await sendPasswordResetEmailByAddress(authEmail); } catch (re) { console.log('reset-mail feilet:', re.code || re.message); }
+              alert('Passordet på ansattkortet er riktig, men innloggingssystemet har et annet passord for ' + authEmail + '.\n\nEn tilbakestillingslenke er sendt til e-posten (sjekk også søppelpost) — eller be en superadmin nullstille passordet ditt. Passordet på ansattkortet synkroniseres automatisk ved innlogging.');
+              return false;
             }
             throw e2;
           }
