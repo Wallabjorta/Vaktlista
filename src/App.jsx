@@ -157,6 +157,8 @@ function App() {
   const [showHistory, setShowHistory] = useState(false);
   const [employeeSort, setEmployeeSort] = useState('name');
   const [showLoginModal, setShowLoginModal] = useState(false);
+  // Midlertidige innloggingsdata (ved for kort passord) — vises i modal som KAN kopieres
+  const [tempCreds, setTempCreds] = useState(null);
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showAddShiftModal, setShowAddShiftModal] = useState(false);
   const [shiftToEdit, setShiftToEdit] = useState(null);
@@ -312,13 +314,13 @@ function App() {
                 const temp = 'Tmp-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
                 try {
                   await createAuthUser(authEmail, temp);
-                  alert('Passordet på ansattkortet er for kort for innloggingssystemet (minst 6 tegn), så vi opprettet innloggingskontoen med et midlertidig passord:\n\n' + temp + '\n\nLogg inn med DET nå, og bytt deretter passord via «Endre passord».');
+                  setTempCreds({ email: authEmail, password: temp });
                   return false;
                 } catch (e3) {
                   if (e3 && e3.code === 'auth/email-already-exists') {
                     // Konto finnes allerede med et annet passord — reset via e-post (sendes faktisk når konto eksisterer)
                     try { await sendPasswordResetEmailByAddress(authEmail); } catch (re) { console.log('reset-mail feilet:', re.code || re.message); }
-                    alert('Innloggingssystemet har allerede et annet passord for ' + authEmail + '.\n\nEn tilbakestillingslenke er sendt til e-posten (sjekk også søppelpost) — eller be en superadmin nullstille passordet ditt under «Rediger ansatt».');
+                    alert('Innloggingssystemet har allerede et passord for ' + authEmail + ' (kanskje et midlertidig passord fra tidligere).\n\nBruk «Glemt passord?» for reset-länk på e-post (sjekk søppelpost), eller be en superadmin sette nytt passord under «Rediger ansatt», eller sett det selv i Firebase Console → Authentication.');
                     return false;
                   }
                   throw e3;
@@ -1329,7 +1331,37 @@ function App() {
           onClose={() => setShowChangePasswordModal(false)}
         />
       )}
-      {showLoginModal && (
+            {tempCreds && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-[80]">
+          <div className="bg-white p-6 rounded-lg shadow-lg max-w-md w-full border">
+            <h3 className="text-lg font-semibold mb-2">Midlertidig innlogging</h3>
+            <p className="text-sm text-gray-700 mb-3">
+              Passordet på ansattkortet er for kort for innloggingssystemet (minst 6 tegn), så vi opprettet kontoen med et midlertidig passord.
+              Logg inn med det nå, og bytt deretter passord via «Endre passord».
+            </p>
+            <label className="block text-sm font-medium mb-1">E-post</label>
+            <input readOnly value={tempCreds.email} onFocus={(e) => e.target.select()}
+              className="w-full p-2 border rounded mb-3 bg-gray-50 text-sm" />
+            <label className="block text-sm font-medium mb-1">Midlertidig passord (trykk for å velge, eller Kopier)</label>
+            <div className="flex gap-2 mb-4">
+              <input readOnly value={tempCreds.password} onFocus={(e) => e.target.select()}
+                className="flex-1 p-2 border rounded bg-yellow-50 font-mono text-sm" />
+              <button
+                type="button"
+                onClick={() => { try { navigator.clipboard?.writeText(tempCreds.password); } catch (e) {} }}
+                className="px-3 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700 whitespace-nowrap"
+              >
+                Kopier
+              </button>
+            </div>
+            <button onClick={() => setTempCreds(null)} className="w-full px-4 py-2 bg-gray-200 rounded hover:bg-gray-300">
+              Lukk
+            </button>
+          </div>
+        </div>
+      )}
+
+{showLoginModal && (
         <LoginModal
           employees={employees}
           onLogin={handleLogin}
