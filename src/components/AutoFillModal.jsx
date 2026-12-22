@@ -222,7 +222,7 @@ function AutoFillModal({
           .filter(ds => ds >= periodStart && ds <= periodEnd).sort()
       })),
       behovPerDag,
-      regler: 'Maks 5 arbeidsdager/uke og maks 8 sammenhengende dager per ansatt; maks 2 røde dager (søn/helligdag) i rad; helgansatte jobber BARE lør+søn+helligdager+juleferie — aldri ukedager utenom juleferien; fyll först upp de fast anställdas veckor (till 5), fördela jämnt — extra/helgansatte fyller bara ut utöver det; paret (om satt) må ha minst én på jobb hver dag; foretrekk blokker på ~2 dager i lavsesong; helger bemannes til samme behov som ukedager; bare tomme celler får nye vakter.'
+      regler: 'Maks 5 arbeidsdager/uke og maks 7 sammenhengende dager per ansatt; maks 2 røde dager (søn/helligdag) i rad; helgansatte jobber BARE lør+søn+helligdager+juleferie — aldri ukedager utenom juleferien; fyll först upp de fast anställdas veckor (till 5), fördela jämnt — extra/helgansatte fyller bara ut utöver det; paret (om satt) må ha minst én på jobb hver dag; foretrekk blokker på ~2 dager i lavsesong; helger bemannes til samme behov som ukedager; bare tomme celler får nye vakter.'
     };
   };
 

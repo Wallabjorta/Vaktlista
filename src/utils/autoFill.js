@@ -11,7 +11,7 @@
 //   (19/12–03/01) även ukedager — ALDRIG andra ukedager (per Bjørn).
 // - Ingen ansatt får jobba mer æn 2 helgedagar/helligdagar (lør/sön/røde
 //   dager) på rad — efter två på rad följs nästa av någon annan (ingen
-//   får t.ex. 8 dagar i jula).
+//   får t.ex. 7 dagar i jula).
 //   (ovan: utanför juleferien är helgansatte lediga alla vardagar).
 // - Utanför juleferien får helgansatte ALDRIG ukedager — ofyllda vardagar där lämnas
 //   med varning (1 ofylld vakt per dag är ok, aldrig 2).
@@ -395,7 +395,7 @@ export const generateAutoFill = ({
     if (busyByEmpDate.has(`${emp.id}_${partnerStr}`)) return;
     if ((workDaysByEmpWeek.get(`${emp.id}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) return;
     if (!weekendOk(emp.id, pInfo)) return; // max 2 helgedagar på rad
-    if (!consecOk(emp.id, partnerStr)) return; // max 8 i rad
+    if (!consecOk(emp.id, partnerStr)) return; // max 7 i rad
     addAssignment(pInfo, emp);
   };
 
@@ -416,8 +416,8 @@ export const generateAutoFill = ({
     if (!busyDatesByEmp.has(String(empId))) busyDatesByEmp.set(String(empId), new Set());
     busyDatesByEmp.get(String(empId)).add(dateStr);
   };
-  // HÅRT TAK: max 8 arbeidsdagar i rad (ändrat från 7 per Bjørn 2026-11-24) — även över veckogräns.
-  const MAX_CONSECUTIVE_WORKDAYS = 8;
+  // HÅRT TAK: max 7 arbeidsdagar i rad (ändrat från 8 till 7 per Bjørn) — även över veckogräns.
+  const MAX_CONSECUTIVE_WORKDAYS = 7;
   // Pågående följd av arbetsdagar BAKÅT från dagen före dateStr (befintliga + planerade)
   const consecutiveWorkBefore = (empId, dateStr) => {
     const busy = busyDatesByEmp.get(String(empId));
@@ -445,7 +445,7 @@ export const generateAutoFill = ({
     }
     return streak;
   };
-  // HÅRT TAK: max 8 arbeidsdagar i rad — räknas både BAKÅT och FRAMÅT från dagen
+  // HÅRT TAK: max 7 arbeidsdagar i rad — räknas både BAKÅT och FRAMÅT från dagen
   // (dagar tilldelas i prio-ordning helligdag → söndag → vardag, så enbart bakåt
   // räcker inte: en söndag kan redan vara tilldelad när vardagen väljs).
   const consecOk = (empId, dateStr) =>
@@ -608,7 +608,7 @@ export const generateAutoFill = ({
       .filter(emp => (workDaysByEmpWeek.get(`${emp.id}_${wk}`) || 0) < MAX_DAYS_PER_WEEK)
       // Max 2 helgedagar på rad per ansatt
       .filter(emp => weekendOk(emp.id, info))
-      // Hårt tak: max 8 arbeidsdagar i rad
+      // Hårt tak: max 7 arbeidsdagar i rad
       .filter(emp => consecOk(emp.id, info.dateStr));
     const rank = (a, b) => {
       const isRedDay = info.isWeekend || info.isHoliday;
