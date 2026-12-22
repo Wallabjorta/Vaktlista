@@ -10,8 +10,10 @@ jobs:
   build_and_deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
+      - name: Checkout code (full historik för att kunna diff:a functions)
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js (med npm-cache — gör npm install nästan instant vid cache-hit)
         uses: actions/setup-node@v4
@@ -31,10 +33,29 @@ jobs:
       - name: Install Functions dependencies
         run: cd functions && npm install
 
+      - name: Check if functions changed (functions/ eller firebase.json)
+        id: fn
+        run: |
+          BEFORE="${{ github.event.before || '' }}"
+          AFTER="${{ github.event.after || github.sha }}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"   # forcerad push / manuell körning — deploya alltid
+          elif git diff --name-only "$BEFORE" "$AFTER" -- functions/ firebase.json | grep -q .; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Deploy to Firebase
         run: |
           echo "$FIREBASE_SERVICE_ACCOUNT" > service-account.json
-          firebase deploy --only hosting,functions,firestore:rules --token "$FIREBASE_DEPLOY_TOKEN"
+          if [ "${{ steps.fn.outputs.changed }}" = "true" ]; then
+            echo "functions ändrade → hosting+functions+firestore:rules"
+            firebase deploy --only hosting,functions,firestore:rules --token "$FIREBASE_DEPLOY_TOKEN"
+          else
+            echo "functions oförändrade → bara hosting+firestore:rules"
+            firebase deploy --only hosting,firestore:rules --token "$FIREBASE_DEPLOY_TOKEN"
+          fi
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_VAKTLISTA_D0EFD }}
           FIREBASE_DEPLOY_TOKEN: ${{ secrets.FIREBASE_DEPLOY_TOKEN }}

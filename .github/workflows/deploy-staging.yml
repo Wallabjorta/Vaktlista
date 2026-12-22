@@ -13,8 +13,10 @@ jobs:
       FIREBASE_DEPLOY_TOKEN: ${{ secrets.FIREBASE_DEPLOY_TOKEN_STAGING }}
       VITE_FIREBASE_CONFIG: ${{ secrets.VITE_FIREBASE_CONFIG_STAGING }}
     steps:
-      - name: Checkout code
+      - name: Checkout code (full historik för att kunna diff:a functions)
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js (med npm-cache — gör npm install nästan instant vid cache-hit)
         uses: actions/setup-node@v4
@@ -82,6 +84,19 @@ jobs:
           echo "id=$PROJECT_ID" >> "$GITHUB_OUTPUT"
           echo "Resolved staging project ID: $PROJECT_ID"
 
+      - name: Check if functions changed (functions/ eller firebase.json)
+        id: fn
+        run: |
+          BEFORE="${{ github.event.before || '' }}"
+          AFTER="${{ github.event.after || github.sha }}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"   # forcerad push / manuell körning — deploya alltid
+          elif git diff --name-only "$BEFORE" "$AFTER" -- functions/ firebase.json | grep -q .; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Deploy to Firebase (staging)
         run: |
           if [ -z "$PROJECT_ID" ]; then
@@ -89,7 +104,13 @@ jobs:
             exit 1
           fi
           echo "$FIREBASE_SERVICE_ACCOUNT" > service-account.json
-          firebase deploy --only hosting,functions,firestore:rules --project "$PROJECT_ID" --token "$FIREBASE_DEPLOY_TOKEN" --force
+          if [ "${{ steps.fn.outputs.changed }}" = "true" ]; then
+            echo "functions ändrade → hosting+functions+firestore:rules"
+            firebase deploy --only hosting,functions,firestore:rules --project "$PROJECT_ID" --token "$FIREBASE_DEPLOY_TOKEN" --force
+          else
+            echo "functions oförändrade → bara hosting+firestore:rules"
+            firebase deploy --only hosting,firestore:rules --project "$PROJECT_ID" --token "$FIREBASE_DEPLOY_TOKEN" --force
+          fi
         env:
           PROJECT_ID: ${{ steps.project.outputs.id }}
         shell: bash
