@@ -593,7 +593,7 @@ export const generateAutoFill = ({
     return MAX_DAYS_PER_WEEK;
   };
 
-  const pickFor = (info, relaxed = false) => {
+  const pickFor = (info, relaxed = false, fasteOnly = false) => {
     const wk = weekKeyFor(info.date);
     // Föregående kalenderdag (för bulkordningning)
     const [py, pm, pd] = info.dateStr.split('-').map(Number);
@@ -680,7 +680,27 @@ export const generateAutoFill = ({
     const faste = eligible.filter(emp => !weekendOnly.has(String(emp.id)));
     const extras = eligible.filter(emp => weekendOnly.has(String(emp.id)));
     // Extra/helgansatte är alltid RESERV efter fasta (bara helger/helligdager/juleferie).
+    if (fasteOnly) return pickFrom(faste);
     return pickFrom(faste) || pickFrom(extras); // FASTA FÖRST alltid; ekstra bara utöver det
+  };
+
+  // Välj bemanning för en dag. Om det är en HELGDAG och den valda är helgansatt som
+  // INTE kan ta även partnerns dag (hela helgen), föredra en fast anställd i stället —
+  // annars skapas en ensam lørdag/søndag för extra (per Bjørn: hela helger).
+  const pickForDay = (info, relaxed = false) => {
+    const pick = pickFor(info, relaxed);
+    if (!pick || !info.isWeekend || !weekendOnly.has(String(pick.id))) return pick;
+    const partnerStr = weekendPartnerOf(info.dateStr);
+    const pInfo = partnerStr ? dayInfoByDate.get(partnerStr) : null;
+    if (!pInfo || !pInfo.isWeekend) return pick;
+    const wk = weekKeyFor(pInfo.date);
+    const canPair = (catStaffingByDate.get(partnerStr) || 0) < pInfo.fullNeed
+      && !busyByEmpDate.has(`${pick.id}_${partnerStr}`)
+      && (workDaysByEmpWeek.get(`${pick.id}_${wk}`) || 0) < MAX_DAYS_PER_WEEK
+      && weekendOk(pick.id, pInfo)
+      && consecOk(pick.id, partnerStr);
+    if (canPair) return pick;
+    return pickFor(info, relaxed, true) || pick;
   };
 
   // Pass 0: «Alltid en på jobb»-paret är HÅRT — MINST en ur paret jobbar VARJE
@@ -724,11 +744,11 @@ export const generateAutoFill = ({
       );
     }
     for (let i = 0; i < missing; i++) {
-      let pick = pickFor(info);
+      let pick = pickForDay(info);
       // Det får aldrig bli 2 vakter som ikke kan fylles — 1 er ok.
       // Nödfall: om mer æn 1 vakt skulle bli ofylld tas helgansatte
       // in på vardagar också.
-      if (!pick && missing - i > 1) pick = pickFor(info, true);
+      if (!pick && missing - i > 1) pick = pickForDay(info, true);
       if (!pick) {
         warnings.push(
           `${info.dateStr}: 1 vakt kunde ikke fylles — ` +
@@ -751,11 +771,11 @@ export const generateAutoFill = ({
     // (fillRatio/kontrakt), så alla minst fyller kontraktet och extra kan fylla
     // flera vakter samma dag (hela helger via addAssignmentWithWeekendPair).
     for (let i = 0; i < missing; i++) {
-      let pick = pickFor(info);
+      let pick = pickForDay(info);
       // Det får aldrig bli 2 vakter som ikke kan fylles — 1 er ok.
       // Nödfall: om mer æn 1 vakt skulle bli ofylld tas helgansatte
       // in på vardagar också.
-      if (!pick && missing - i > 1) pick = pickFor(info, true);
+      if (!pick && missing - i > 1) pick = pickForDay(info, true);
       if (!pick) {
         warnings.push(
           `${info.dateStr}: 1 vakt kunde ikke fylles — ` +
@@ -1449,6 +1469,162 @@ export const generateAutoFill = ({
         }
       }
       if (!moved) break;
+    }
+  }
+
+  // Pass 3j: HELE HELGER för helgansatte — körs SIST. Om en weekendOnly jobbar bara
+  // EN dag av en helg (bara lørdag eller bara söndag), försök ge personen även
+  // partnerns dag: flytta donatorns vakt på partnerns dag till helgansatte (eller
+  // byt mot en av helgansattas andra dagar om veckokvoten är slut). Hårda regler +
+  // par-täckning gäller. Ett drag accepteras bara om antalet "splittade helger" minskar.
+  {
+    const dS = (ds, n) => {
+      const [y, m, d] = ds.split('-').map(Number);
+      return toDateStr(new Date(y, m - 1, d + n));
+    };
+    const busyOf = (id) => busyDatesByEmp.get(String(id)) || new Set();
+    // helger inom perioden: (lørdag, søndag)-par
+    const weekends = [];
+    for (const info of dayInfos) {
+      if (!info.isSunday) continue;
+      const sat = dS(info.dateStr, -1);
+      const satInfo = dayInfoByDate.get(sat);
+      if (satInfo && satInfo.isWeekend) weekends.push([sat, info.dateStr]);
+    }
+    const splitCount = () => {
+      let n = 0;
+      for (const e of candidates) {
+        if (!weekendOnly.has(String(e.id))) continue;
+        const b = busyOf(e.id);
+        for (const [sat, sun] of weekends) {
+          const a = b.has(sat) ? 1 : 0;
+          const c = b.has(sun) ? 1 : 0;
+          if (a + c === 1) n++;
+        }
+      }
+      return n;
+    };
+    const pairOkAfter = (ds, removeId, addId) => {
+      if (pairEmps.length === 0) return true;
+      return pairEmps.some(pe => {
+        const pid = String(pe.id);
+        if (addId && pid === String(addId)) return true;
+        if (removeId && pid === String(removeId)) return false;
+        return runBusyByEmpDate.has(`${pid}_${ds}`);
+      });
+    };
+    const canTake = (empId, ds, netZeroWeek = null) => {
+      const info = dayInfoByDate.get(ds);
+      if (!info) return false;
+      if (busyByEmpDate.has(`${String(empId)}_${ds}`)) return false;
+      const wk = weekKeyFor(info.date);
+      if (wk !== netZeroWeek && (workDaysByEmpWeek.get(`${String(empId)}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) return false;
+      if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || !weekendOnly.has(String(empId)))) return false;
+      if (!weekendOk(empId, info)) return false;
+      if (!consecOk(empId, ds)) return false;
+      return true;
+    };
+    const applyMove = (fromId, toId, ds) => {
+      if ((shifts || []).some(s => s.date === ds && String(s.employeeId) === String(fromId))) return false;
+      const ai = assignments.findIndex(x => String(x.employeeId) === String(fromId) && x.date === ds);
+      if (ai < 0) return false;
+      const wk = weekKeyFor(dayInfoByDate.get(ds).date);
+      const fromEmp = candidates.find(c => String(c.id) === String(fromId));
+      const toEmp = candidates.find(c => String(c.id) === String(toId));
+      assignments[ai].employeeId = toEmp.id;
+      assignments[ai].employeeName = toEmp.name;
+      busyOf(fromId).delete(ds);
+      busyByEmpDate.delete(`${fromId}_${ds}`);
+      runBusyByEmpDate.delete(`${fromId}_${ds}`);
+      if (weekendIdx.has(ds) && workedWeekendByEmp.get(String(fromId))) workedWeekendByEmp.get(String(fromId)).delete(ds);
+      noteBusy(toId, ds);
+      busyByEmpDate.add(`${toId}_${ds}`);
+      runBusyByEmpDate.add(`${toId}_${ds}`);
+      workDaysByEmpWeek.set(`${fromId}_${wk}`, (workDaysByEmpWeek.get(`${fromId}_${wk}`) || 1) - 1);
+      workDaysByEmpWeek.set(`${toId}_${wk}`, (workDaysByEmpWeek.get(`${toId}_${wk}`) || 0) + 1);
+      plannedCount.set(String(fromId), (plannedCount.get(String(fromId)) || 1) - 1);
+      plannedCount.set(String(toId), (plannedCount.get(String(toId)) || 0) + 1);
+      if (weekendIdx.has(ds)) {
+        holidayCountByEmp.set(String(fromId), (holidayCountByEmp.get(String(fromId)) || 1) - 1);
+        holidayCountByEmp.set(String(toId), (holidayCountByEmp.get(String(toId)) || 0) + 1);
+        noteWeekendWork(toId, ds);
+      }
+      const names = namesByDate.get(ds);
+      if (names && fromEmp) {
+        const ni = names.indexOf(fromEmp.name);
+        if (ni >= 0) names[ni] = toEmp.name; else names.push(toEmp.name);
+      }
+      return true;
+    };
+    let guard = 0;
+    while (guard++ < 80) {
+      const before = splitCount();
+      if (before === 0) break;
+      let progressed = false;
+      let done = false;
+      for (const emp of candidates) {
+        if (done) break;
+        if (!weekendOnly.has(String(emp.id))) continue;
+        const eId = String(emp.id);
+        const b = busyOf(eId);
+        for (const [sat, sun] of weekends) {
+          if (done) break;
+          const worked = b.has(sat) ? sat : (b.has(sun) ? sun : null);
+          if (!worked) continue;
+          const partner = worked === sat ? sun : sat;
+          if (b.has(partner)) continue; // redan hela helgen
+          const donors = [...new Set(assignments.filter(a => a.date === partner).map(a => String(a.employeeId)))]
+            .filter(dId => dId !== eId)
+            .sort((x, y) => (plannedCount.get(y) || 0) - (plannedCount.get(x) || 0));
+          // (0) om helgansatte inte KAN ta partnerns dag (t.ex. 2 röda i rad-gränsen):
+          // flytta i stället ensam-dagen till en fast anställd — då blir helgen hel
+          // ändå (0 eller 2 dagar för extra, aldrig 1).
+          {
+            const wkW = weekKeyFor(dayInfoByDate.get(worked).date);
+            const receivers = candidates
+              .map(c => String(c.id))
+              .filter(rId => rId !== eId && !weekendOnly.has(rId))
+              .filter(rId => canTake(rId, worked))
+              .filter(rId => pairOkAfter(worked, eId, rId))
+              .sort((x, y) => {
+                const bx = busyOf(x), by = busyOf(y);
+                const adj = (b) => (b.has(dS(worked, -1)) || b.has(dS(worked, 1)) ? 1 : 0);
+                return adj(by) - adj(bx) || ((workDaysByEmpWeek.get(`${x}_${wkW}`) || 0) - (workDaysByEmpWeek.get(`${y}_${wkW}`) || 0));
+              });
+            const rId = receivers[0];
+            if (rId) {
+              applyMove(eId, rId, worked);
+              if (splitCount() < before) { progressed = true; done = true; }
+              else applyMove(rId, eId, worked); // återställ
+            }
+          }
+          if (done) break;
+          for (const dId of donors) {
+            if (done) break;
+            if (!pairOkAfter(partner, dId, eId)) continue;
+            // (1) ren överföring om veckokvoten tillåter
+            if (canTake(eId, partner)) {
+              applyMove(dId, eId, partner);
+              if (splitCount() < before) { progressed = true; done = true; break; }
+              applyMove(eId, dId, partner); // återställ
+            }
+            if (done) break;
+            // (2) byteshandel: donatorn tar en av extras andra dagar (ej worked/partner)
+            const myDays = [...b].filter(d3 => dayInfoByDate.has(d3) && d3 !== worked && d3 !== partner && !busyOf(dId).has(d3));
+            for (const d3 of myDays) {
+              if (!canTake(dId, d3, weekKeyFor(dayInfoByDate.get(partner).date))) continue;
+              if (!pairOkAfter(d3, eId, dId)) continue;
+              if (!canTake(eId, partner, weekKeyFor(dayInfoByDate.get(d3).date))) continue;
+              applyMove(dId, eId, partner);
+              applyMove(eId, dId, d3);
+              if (splitCount() < before) { progressed = true; done = true; break; }
+              applyMove(eId, dId, partner); // återställ
+              applyMove(dId, eId, d3);
+            }
+          }
+        }
+      }
+      if (!progressed) break;
     }
   }
 
