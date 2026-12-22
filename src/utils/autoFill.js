@@ -1362,6 +1362,96 @@ export const generateAutoFill = ({
     }
   }
 
+  // Pass 3i: GLOBAL kontrakts%-rättvisa över hela perioden — en med HÖGRE kontrakts%
+  // får ALDRIG färre planerade dagar totalt än en med lägre % (per Bjørn: "Vidar 70 %
+  // fick flere timer enn Pauls 80 %"). Flytta dagar från lägre till högre % tills det
+  // gäller. Hårda regler + par-täckning gäller. Föredra dagar där mottagaren redan
+  // jobbar intill (block förlängs) och kant-dagar hos donatorn (block splittas inte).
+  {
+    const pctOf = (emp) => {
+      const p = Number(emp && emp.contractPercent);
+      return p > 0 ? p : 100;
+    };
+    const dS = (ds, n) => {
+      const [y, m, d] = ds.split('-').map(Number);
+      return toDateStr(new Date(y, m - 1, d + n));
+    };
+    let guard = 0;
+    while (guard++ < 300) {
+      let moved = false;
+      const sorted = [...candidates].sort((a, b) => pctOf(b) - pctOf(a));
+      for (const hi of sorted) {
+        if (moved) break;
+        for (const lo of sorted) {
+          if (pctOf(lo) >= pctOf(hi)) continue;
+          const hId = String(hi.id);
+          const lId = String(lo.id);
+          if ((plannedCount.get(hId) || 0) >= (plannedCount.get(lId) || 0)) continue;
+          const busyH = busyDatesByEmp.get(hId) || new Set();
+          const busyL = busyDatesByEmp.get(lId) || new Set();
+          const tryDays = [...busyL]
+            .filter(ds => dayInfoByDate.has(ds))
+            .filter(ds => !busyByEmpDate.has(`${hId}_${ds}`))
+            .filter(ds => {
+              const info = dayInfoByDate.get(ds);
+              const wk = weekKeyFor(info.date);
+              if ((workDaysByEmpWeek.get(`${hId}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) return false;
+              if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || !weekendOnly.has(hId))) return false;
+              if (!weekendOk(hId, info)) return false;
+              if (!consecOk(hId, ds)) return false;
+              if (pairEmps.length > 0) {
+                const hIsPair = pairEmps.some(pe => String(pe.id) === hId);
+                const lIsPair = pairEmps.some(pe => String(pe.id) === lId);
+                if (lIsPair && !hIsPair) {
+                  // paret måste fortfarande täckas om lo lämnar dagen
+                  const other = pairEmps.find(pe => String(pe.id) !== lId);
+                  if (!other || !runBusyByEmpDate.has(`${other.id}_${ds}`)) return false;
+                }
+              }
+              return true;
+            })
+            .sort((a, b) => {
+              const adjH = (ds) => (busyH.has(dS(ds, -1)) || busyH.has(dS(ds, 1)) ? 1 : 0);
+              const edgeL = (ds) => (busyL.has(dS(ds, -1)) ? 0 : 1) + (busyL.has(dS(ds, 1)) ? 0 : 1);
+              return adjH(b) - adjH(a) || edgeL(b) - edgeL(a);
+            });
+          const ds = tryDays[0];
+          if (!ds) continue;
+          const ai = assignments.findIndex(x => String(x.employeeId) === lId && x.date === ds);
+          if (ai < 0) continue;
+          const wk = weekKeyFor(dayInfoByDate.get(ds).date);
+          const loEmp = candidates.find(c => String(c.id) === lId);
+          assignments[ai].employeeId = hi.id;
+          assignments[ai].employeeName = hi.name;
+          busyL.delete(ds);
+          busyByEmpDate.delete(`${lId}_${ds}`);
+          runBusyByEmpDate.delete(`${lId}_${ds}`);
+          if (weekendIdx.has(ds) && workedWeekendByEmp.get(lId)) workedWeekendByEmp.get(lId).delete(ds);
+          noteBusy(hId, ds);
+          busyByEmpDate.add(`${hId}_${ds}`);
+          runBusyByEmpDate.add(`${hId}_${ds}`);
+          workDaysByEmpWeek.set(`${lId}_${wk}`, (workDaysByEmpWeek.get(`${lId}_${wk}`) || 1) - 1);
+          workDaysByEmpWeek.set(`${hId}_${wk}`, (workDaysByEmpWeek.get(`${hId}_${wk}`) || 0) + 1);
+          plannedCount.set(lId, (plannedCount.get(lId) || 1) - 1);
+          plannedCount.set(hId, (plannedCount.get(hId) || 0) + 1);
+          if (weekendIdx.has(ds)) {
+            holidayCountByEmp.set(lId, (holidayCountByEmp.get(lId) || 1) - 1);
+            holidayCountByEmp.set(hId, (holidayCountByEmp.get(hId) || 0) + 1);
+            noteWeekendWork(hId, ds);
+          }
+          const names = namesByDate.get(ds);
+          if (names && loEmp) {
+            const ni = names.indexOf(loEmp.name);
+            if (ni >= 0) names[ni] = hi.name; else names.push(hi.name);
+          }
+          moved = true;
+          break;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+
   const perDate = dayInfos.map(info => ({
     date: info.dateStr,
     recommended: info.recommended,
