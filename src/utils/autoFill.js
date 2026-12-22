@@ -7,15 +7,14 @@
 //   aldrig bara 1 person från kategorin en dag.
 // - Omsetning/bemanningskonfig ger behovet VARJE dag — helger, juleferien
 //   och røda dager bemannas till EXAKT samma behov (inga boost-tillägg).
-// - Helgansatte (weekendOnlyIds) jobbar BARE lördag/söndag — de väljs
-//   först på helger, så de ordinaries dagar sparas till vardagarna.
+// - Helgansatte (weekendOnlyIds) jobbar BARE lørdag/søndag+helligdager, och i juleferien
+//   (19/12–03/01) även ukedager — ALDRIG andra ukedager (per Bjørn).
 // - Ingen ansatt får jobba mer æn 2 helgedagar/helligdagar (lør/sön/røde
 //   dager) på rad — efter två på rad följs nästa av någon annan (ingen
 //   får t.ex. 8 dagar i jula).
-// - I juleferien/røda dager kan helgansatte (weekendOnly) også sättas
-//   på ukedager, inte bara helger.
-// - Det får ALDRIG bli 2 vakter som ikke kan fylles på en dag (1 er ok):
-//   i nödfall används helgansatte på vardagar så att högst 1 vakt blir tom.
+//   (ovan: utanför juleferien är helgansatte lediga alla vardagar).
+// - Utanför juleferien får helgansatte ALDRIG ukedager — ofyllda vardagar där lämnas
+//   med varning (1 ofylld vakt per dag är ok, aldrig 2).
 // - 2 dagar fri på rad prioriteras: den som väljs till en dag ska helst
 //   kunna behålla två sammanhängande lediga dagar samma vecka (mjuk regel —
 //   faller tillbaka på vanlig rotation om ingen kandidat klarar det).
@@ -331,23 +330,9 @@ export const generateAutoFill = ({
   const orderedDays = [...dayInfos].sort((a, b) =>
     dayPrio(a) - dayPrio(b) || a.dateStr.localeCompare(b.dateStr));
 
-  // HØYSESONG per uke: ukedagsbehovet (etter eksisterende vakter) per fast ansatt
-  // > 4.5 → ekstra/helgansatte FÅR jobbe ukedager denne uken (for å fylle behovet).
-  // Terskel 4.5 (ikke 3): desember-uker med ~4.5 ukedager per fast ansatt telles
-  // som LAVSESONG — ekstra skal da kun jobbe lør+søn (+helligdager/juleferie),
-  // ikke ukedager (per Bjørn 2026-11-25).
-  // I lavsesong gjelder fortsatt: ekstra kun lør+søn+helligdager+juleferie.
-  const fastePoolSize = Math.max(1, candidates.filter(e => !weekendOnly.has(String(e.id))).length);
-  const weekdayNeedByWk = new Map();
-  for (const info of dayInfos) {
-    const dow = info.date.getDay();
-    if (dow === 0 || dow === 6) continue;
-    const wk = weekKeyFor(info.date);
-    const remaining = Math.max(0, info.fullNeed - (info.existing0 || 0));
-    weekdayNeedByWk.set(wk, (weekdayNeedByWk.get(wk) || 0) + remaining);
-  }
-  const highSeasonWeek = (wk) => (weekdayNeedByWk.get(wk) || 0) / fastePoolSize > 4.5;
-
+  // Helgansatte (weekendOnly) får ALDRIG ukedager utanför juleferien (per Bjørn:
+  // "ingen ukedager till extra utanom juleferien") — bara lør+søn+helligdager+juleferie.
+  // HØYSESONG-undantaget (ukedagsbehov/fast ansatt > 4.5/uke) är BORTTAGET.
   const namesByDate = new Map(dayInfos.map(d => [d.dateStr, []]));
   const pairEmps = (pairIds || [])
     .map(id => candidates.find(c => String(c.id) === String(id)))
@@ -608,24 +593,15 @@ export const generateAutoFill = ({
     return MAX_DAYS_PER_WEEK;
   };
 
-  // relaxed=true: nödfall när mer æn 1 vakt skulle bli ofylld — då får
-  // helgansatte (weekendOnly) också användas på vanliga vardagar.
   const pickFor = (info, relaxed = false) => {
     const wk = weekKeyFor(info.date);
-    // HØYSESONG denne uken → ekstra får jobbe ukedager OG behandles likt faste
-    // (opp til MAX_DAYS_PER_WEEK = 5 dager/uke, ikke bara som reserv sist).
-    const highSeason = highSeasonWeek(wk);
     // Föregående kalenderdag (för bulkordningning)
     const [py, pm, pd] = info.dateStr.split('-').map(Number);
     const prevDateStr = toDateStr(new Date(py, pm - 1, pd - 1));
     const eligible = candidates
       .filter(emp => !busyByEmpDate.has(`${emp.id}_${info.dateStr}`))
-      // Helgansatte jobbar normalt bare helger (lør/sön) + helligdager — men
-      // i juleferien (19/12–03/01) får de jobga ALLA dagar (efter fasta, som
-      // reserv), och i nödfall (relaxed) när annars 2+ vakter blir ofyllda
-// får ekstra også jobbe UKEDAGER (etter fasta, faste velges først lenger ned). Hele helger tildeles parvis.
-// aldri ukedager i LAVSESONG. I HØYSESONG (ukedagsbehov per fast ansatt > 4.5 denne uken)
-      .filter(emp => info.isWeekend || info.isHoliday || isJuleferie(info.dateStr) || highSeason || !weekendOnly.has(String(emp.id)))
+      // Helgansatte (weekendOnly) jobbar BARE lør/søn + helligdager + juleferie (19/12–03/01) — ALDRIG vanliga ukedager (per Bjørn).
+      .filter(emp => info.isWeekend || info.isHoliday || isJuleferie(info.dateStr)|| !weekendOnly.has(String(emp.id)))
       // Hårt veckotak för ALLA: MAX_DAYS_PER_WEEK dagar/vecka. Kontraktsprocenten
       // är ett MINIMUM (se targetDaysFor/fillRatio nedan), inte ett tak — vid
       // högt bemanningsbehov får även en 50 %-anställd fler dagar (upp till 5).
@@ -703,9 +679,7 @@ export const generateAutoFill = ({
     // reglene (bokad, 5-dagarstak, 2-helgedagar-regeln).
     const faste = eligible.filter(emp => !weekendOnly.has(String(emp.id)));
     const extras = eligible.filter(emp => weekendOnly.has(String(emp.id)));
-    // I høysæsong konkurrerer ekstra på like vilkår (opp til 5 dager/uke) —
-    // i lavsesong er de fortsatt RESERV etter fasta. HØYSESONG = ukedagsbehov per
-// fast ansatt > 4.5 denne uken (desember-uker med ~4.5 er lavsesong).
+    // Extra/helgansatte är alltid RESERV efter fasta (bara helger/helligdager/juleferie).
     return pickFrom(faste) || pickFrom(extras); // FASTA FÖRST alltid; ekstra bara utöver det
   };
 
@@ -843,7 +817,7 @@ export const generateAutoFill = ({
         if ((busyDatesByEmp.get(bId) || new Set()).has(ds)) continue;
         const info = dayInfoByDate.get(ds);
         if (!info) continue;
-        if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || highSeasonWeek(wk) || !weekendOnly.has(bId))) continue;
+        if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || !weekendOnly.has(bId))) continue;
         if ((workDaysByEmpWeek.get(`${bId}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) continue;
         if ((workDaysByEmpWeek.get(`${aId}_${wk}`) || 0) <= 2) continue; // töm inte ur veckan helt
         if (!weekendOk(bId, info)) continue;
@@ -908,7 +882,7 @@ export const generateAutoFill = ({
         const info = dayInfoByDate.get(ds);
         if (!info) continue;
         const wk = weekKeyFor(info.date);
-        if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || highSeasonWeek(wk) || !weekendOnly.has(bId))) continue;
+        if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || !weekendOnly.has(bId))) continue;
         if ((workDaysByEmpWeek.get(`${bId}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) continue;
         if ((workDaysByEmpWeek.get(`${aId}_${wk}`) || 0) <= 2) continue;
         if (!weekendOk(bId, info)) continue;
@@ -1061,7 +1035,7 @@ export const generateAutoFill = ({
           const receivers = candidates
             .filter(e => !weekendOnly.has(String(e.id)) && String(e.id) !== aId)
             .filter(e => !(busyDatesByEmp.get(String(e.id)) || new Set()).has(ds))
-            .filter(e => (info.isWeekend || info.isHoliday || isJuleferie(ds) || highSeasonWeek(wk) || !weekendOnly.has(String(e.id))))
+            .filter(e => (info.isWeekend || info.isHoliday || isJuleferie(ds) || !weekendOnly.has(String(e.id))))
             .filter(e => (workDaysByEmpWeek.get(`${e.id}_${wk}`) || 0) < MAX_DAYS_PER_WEEK)
             .filter(e => weekendOk(e.id, info))
             .filter(e => consecOk(e.id, ds))
@@ -1171,7 +1145,7 @@ export const generateAutoFill = ({
         const next = toDateStr(new Date(y, m - 1, d + 1));
         const cands = candidates
           .filter(e => !busyByEmpDate.has(`${e.id}_${info.dateStr}`))
-          .filter(e => info.isWeekend || info.isHoliday || isJuleferie(info.dateStr) || highSeasonWeek(wk) || !weekendOnly.has(String(e.id)))
+          .filter(e => info.isWeekend || info.isHoliday || isJuleferie(info.dateStr) || !weekendOnly.has(String(e.id)))
           .filter(e => (workDaysByEmpWeek.get(`${e.id}_${wk}`) || 0) < MAX_DAYS_PER_WEEK)
           .filter(e => weekendOk(e.id, info))
           .filter(e => consecOk(e.id, info.dateStr))
@@ -1258,7 +1232,7 @@ export const generateAutoFill = ({
       if (busyByEmpDate.has(`${String(empId)}_${ds}`)) return false;
       const wk = weekKeyFor(info.date);
       if (wk !== netZeroWeek && (workDaysByEmpWeek.get(`${String(empId)}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) return false;
-      if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || highSeasonWeek(wk) || !weekendOnly.has(String(empId)))) return false;
+      if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || !weekendOnly.has(String(empId)))) return false;
       if (!weekendOk(empId, info)) return false;
       if (!consecOk(empId, ds)) return false;
       return true;
