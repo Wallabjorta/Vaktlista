@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { subscribeToRevenues, subscribeToStaffingConfig, recommendStaffing } from '../firebase';
-import { generateAutoFill, toDateStr } from '../utils/autoFill';
+import { generateAutoFill, toDateStr, buildRevenueMap } from '../utils/autoFill';
 import { EMPLOYEE_CATEGORIES, inferCategory, deptNameToCategory } from './ShiftCalendar';
 
 // Samma platsmappning som OverviewCalendar:s bemanningsstatistik — så att
@@ -45,7 +45,6 @@ function AutoFillModal({
   departments = [],
   holidays = [],
   currentUser,
-  defaultShiftTimes = { start: '08:45', end: '16:00' },
   saving = false,
   onSave,
   onClose
@@ -53,25 +52,16 @@ function AutoFillModal({
   const [category, setCategory] = useState('');
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
-  const [startTime, setStartTime] = useState(defaultShiftTimes?.start || '08:45');
-  const [endTime, setEndTime] = useState(defaultShiftTimes?.end || '16:00');
+  const [startTime, setStartTime] = useState('08:45');
+  const [endTime, setEndTime] = useState('16:00');
   const [pairId1, setPairId1] = useState('');
   const [pairId2, setPairId2] = useState('');
   const [weekendOnlyIds, setWeekendOnlyIds] = useState([]);
   const [result, setResult] = useState(null);
   const [revenues, setRevenues] = useState([]);
   const [configs, setConfigs] = useState(null);
-
-  const lastSyncedDef = useRef(null);
-  useEffect(() => {
-    const s0 = defaultShiftTimes?.start, e0 = defaultShiftTimes?.end;
-    if (!s0 || !e0) return;
-    const last = lastSyncedDef.current;
-    if (last && last.s === s0 && last.e === e0) return;
-    lastSyncedDef.current = { s: s0, e: e0 };
-    setStartTime(prev => prev === '08:45' ? s0 : prev);
-    setEndTime(prev => prev === '16:00' ? e0 : prev);
-  }, [defaultShiftTimes]);
+  const [aiText, setAiText] = useState('');
+  const [aiCopied, setAiCopied] = useState(false);
 
   useEffect(() => {
     const unsub1 = subscribeToRevenues(revs => setRevenues(revs));
@@ -137,6 +127,14 @@ function AutoFillModal({
     return map;
   }, [engineCandidates, departments, category, deptForCategory]);
 
+  const datesInRange = useMemo(() => {
+    if (!periodStart || !periodEnd) return [];
+    return dates.filter(d => {
+      const s = toDateStr(d);
+      return s >= periodStart && s <= periodEnd;
+    });
+  }, [dates, periodStart, periodEnd]);
+
   const handleGenerate = () => {
     if (!category) { alert('Velg kategori!'); return; }
     if (candidates.length === 0 && weekendOnlyEmps.length === 0) {
@@ -146,10 +144,6 @@ function AutoFillModal({
     if (!periodStart || !periodEnd) { alert('Velg periode (fra og til dato)!'); return; }
     if (periodStart > periodEnd) { alert('Fra-dato må være før eller lik til-dato!'); return; }
     if (startTime >= endTime) { alert('Sluttid må være etter starttid!'); return; }
-    const datesInRange = dates.filter(d => {
-      const s = toDateStr(d);
-      return s >= periodStart && s <= periodEnd;
-    });
     if (datesInRange.length === 0) { alert('Perioden ligger utenfor oversiktens vindu.'); return; }
     setResult(generateAutoFill({
       dates: datesInRange,
@@ -175,12 +169,190 @@ function AutoFillModal({
     }));
   };
 
+  // ===== AI-assistent: kopiera kompakt sammandrag, klistra in AI-förslag =====
+  const aiSummary = () => {
+    const loc = LOCATION_BY_CATEGORY[category] || 'total';
+    const revMap = buildRevenueMap(revenues);
+    const cfgFor = (configs && (configs[loc] || configs.total)) || DEFAULT_STAFFING_CONFIG;
+    const candIds = new Set(engineCandidates.map(e => String(e.id)));
+    const busyByEmp = new Map();
+    for (const sh of shifts || []) {
+      if (!sh.date) continue;
+      const id = String(sh.employeeId);
+      if (!busyByEmp.has(id)) busyByEmp.set(id, []);
+      busyByEmp.get(id).push(sh.date);
+    }
+    const behovPerDag = datesInRange.map(d => {
+      const ds = toDateStr(d);
+      const amount = revMap.get(`${loc}_${ds}`);
+      const rec = amount != null ? recommendStaffing(amount, cfgFor) : null;
+      const allerede = (shifts || [])
+        .filter(sh => sh.date === ds && candIds.has(String(sh.employeeId)))
+        .map(sh => {
+          const e = engineCandidates.find(x => String(x.id) === String(sh.employeeId));
+          return e ? e.name : String(sh.employeeId);
+        });
+      return {
+        dato: ds,
+        ukedag: d.toLocaleDateString('no-NO', { weekday: 'short' }),
+        rødDag: d.getDay() === 0 || d.getDay() === 6 || (holidays || []).includes(ds),
+        omsetning: amount ?? null,
+        behov: Math.max(rec ? rec.staff : 0, 2),
+        alleredePåJobb: allerede
+      };
+    });
+    return {
+      instruksjon: 'Foreslå vaktliste for denne kategorien/perioden. Svar KUN med en JSON-array: [{"employeeId":"<id>","date":"YYYY-MM-DD","startTime":"08:45","endTime":"16:00"}] — én oppføring per ny vakt.',
+      kategori: category,
+      sted: loc,
+      periode: { fra: periodStart, til: periodEnd },
+      standardTid: { start: startTime, slutt: endTime },
+      minPerDag: 2,
+      parAlltidÉnPåJobb: [pairId1, pairId2].filter(Boolean).map(id => {
+        const e = engineCandidates.find(x => String(x.id) === String(id));
+        return e ? e.name : id;
+      }),
+      helgansatte: weekendOnlyEmps.map(e => e.name),
+      ansatte: engineCandidates.map(e => ({
+        id: String(e.id),
+        navn: e.name,
+        kontraktProsent: Number(e.contractPercent) || 100,
+        helgKun: weekendOnlyIds.some(id => String(id) === String(e.id)),
+        opptattDager: (busyByEmp.get(String(e.id)) || [])
+          .filter(ds => ds >= periodStart && ds <= periodEnd).sort()
+      })),
+      behovPerDag,
+      regler: 'Maks 5 arbeidsdager/uke og maks 7 sammenhengende dager per ansatt; maks 2 røde dager (søn/helligdag) i rad; helgansatte jobber BARE lør+søn+helligdager+juleferie — aldri ukedager utenom juleferien; ukedager fylles av fasta först (till 5/uke), fördela jämnt; på helger/röda dagar tar extra/helgansatte vakter från fasta och växlar varannan helg; ingen fast ansatt mer än 3 fridagar i rad (helst); paret (om satt) må ha minst én på jobb hver dag; foretrekk blokker på ~2 dager i lavsesong; helger bemannes til samme behov som ukedager; helger, måndager og røde dager fylles FØRST når det blir trangt — vardager sist; bare tomme celler får nye vakter.'
+    };
+  };
+
+  const handleCopyAi = async () => {
+    if (!category || !periodStart || !periodEnd) { alert('Velg kategori og periode først!'); return; }
+    const text = JSON.stringify(aiSummary(), null, 1);
+    try {
+      await navigator.clipboard.writeText(text);
+      setAiCopied(true);
+      setTimeout(() => setAiCopied(false), 2500);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        setAiCopied(true);
+        setTimeout(() => setAiCopied(false), 2500);
+      } catch {
+        alert('Kopiering feilet — kopier teksten manuelt.');
+      }
+      document.body.removeChild(ta);
+    }
+  };
+
+  const handleApplyAi = () => {
+    let parsed;
+    try {
+      parsed = JSON.parse(aiText);
+    } catch (e) {
+      alert('Kunne ikke lese JSON: ' + e.message);
+      return;
+    }
+    const list = Array.isArray(parsed) ? parsed : (parsed.assignments || parsed.forslag || parsed.vakter || []);
+    if (!Array.isArray(list) || list.length === 0) {
+      alert('Fant ingen vakter i svaret. Forventet en JSON-array, eller objekt med "assignments"/"forslag"/"vakter".');
+      return;
+    }
+    const nameToEmp = new Map(engineCandidates.map(e => [String(e.name).toLowerCase(), e]));
+    const assignments = [];
+    let ignored = 0;
+    for (const item of list) {
+      if (!item || !item.date) { ignored++; continue; }
+      const emp = engineCandidates.find(e => String(e.id) === String(item.employeeId)) ||
+        nameToEmp.get(String(item.name || item.employeeName || '').toLowerCase());
+      if (!emp) { ignored++; continue; }
+      assignments.push({
+        employeeId: emp.id,
+        employeeName: emp.name,
+        date: item.date,
+        departmentId: item.departmentId || departmentIdByEmp[String(emp.id)] || deptForCategory?.id || null,
+        startTime: item.startTime || startTime,
+        endTime: item.endTime || endTime,
+        comment: item.comment || 'AI-forslag',
+        autoFilled: true,
+        breaks: []
+      });
+    }
+    if (assignments.length === 0) { alert('Ingen gyldige vakter (ukjent ansatt eller dato).'); return; }
+    // Bygg perDate-förhandsvisning över samma period
+    const loc = LOCATION_BY_CATEGORY[category] || 'total';
+    const revMap = buildRevenueMap(revenues);
+    const cfgFor = (configs && (configs[loc] || configs.total)) || DEFAULT_STAFFING_CONFIG;
+    const candIds = new Set(engineCandidates.map(e => String(e.id)));
+    const perDate = datesInRange.map(d => {
+      const ds = toDateStr(d);
+      const amount = revMap.get(`${loc}_${ds}`);
+      const rec = amount != null ? recommendStaffing(amount, cfgFor) : null;
+      const gen = assignments.filter(a => a.date === ds);
+      return {
+        date: ds,
+        recommended: rec ? rec.staff : null,
+        need: Math.max(rec ? rec.staff : 0, 2),
+        isSunday: d.getDay() === 0,
+        isWeekend: d.getDay() === 0 || d.getDay() === 6,
+        isHoliday: (holidays || []).includes(ds),
+        existing: (shifts || []).filter(sh => sh.date === ds && candIds.has(String(sh.employeeId))).length,
+        generated: gen.length,
+        names: gen.map(a => a.employeeName)
+      };
+    });
+    setResult({
+      assignments,
+      warnings: ignored > 0 ? [`${ignored} oppføringer i AI-svaret ble ignorert (ukjent ansatt/dato)`] : [],
+      perDate
+    });
+    setAiText('');
+  };
+
   // Visa alla dagar i perioden — även de utan nya vakter — så att
   // «2 behövs, 1 finns redan, 1 läggs till, 0 saknas» syns tydligt.
   const relevantDates = (result?.perDate || [])
     .filter(d => (d.need || 0) > 0 || d.generated > 0)
     .map(d => ({ ...d, missing: Math.max(0, (d.need || 0) - (d.existing || 0) - (d.generated || 0)) }));
   const totalNew = result?.assignments?.length || 0;
+
+  // Per-ansatt oversikt over forslaget: nye vakter + arbeidsdager per uke (man–søn)
+  const perEmployeeSummary = useMemo(() => {
+    if (!result?.assignments) return [];
+    const byEmp = new Map();
+    for (const a of result.assignments) {
+      if (!byEmp.has(String(a.employeeId))) byEmp.set(String(a.employeeId), { emp: null, dates: [] });
+      byEmp.get(String(a.employeeId)).dates.push(a.date);
+    }
+    for (const e of engineCandidates) byEmp.get(String(e.id))?.emp || byEmp.set(String(e.id), { emp: e, dates: byEmp.get(String(e.id))?.dates || [] });
+    const rows = [];
+    for (const [id, v] of byEmp) {
+      const emp = v.emp || engineCandidates.find(e => String(e.id) === id) || allEmployees?.find(e => String(e.id) === id);
+      if (!emp) continue;
+      const weeks = new Map();
+      for (const ds of v.dates) {
+        const d = new Date(ds + 'T00:00:00');
+        const dow = d.getDay();
+        d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1));
+        const wk = toDateStr(d);
+        weeks.set(wk, (weeks.get(wk) || 0) + 1);
+      }
+      const pct = Number(emp.contractPercent) || 100;
+      rows.push({
+        id,
+        navn: emp.name,
+        pct,
+        mal: Math.min(5, Math.max(1, Math.round(5 * pct / 100))), // kontrakt = mål/uke (MINIMUM) — hårt tak är 5/uke för alla
+        nye: v.dates.length,
+        perUke: [...weeks.values()].sort((a, b) => b - a)
+      });
+    }
+    return rows.sort((a, b) => b.nye - a.nye || a.navn.localeCompare(b.navn));
+  }, [result, engineCandidates, allEmployees]);
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4">
@@ -267,8 +439,9 @@ function AutoFillModal({
           <div className="border-t pt-3 space-y-2">
             <p className="text-sm font-medium">Alltid én på jobb (valgfritt)</p>
             <p className="text-xs text-gray-500">
-              Välj två ansatte — på dager som skal bemannes är alltid minst en av dem
-              på jobb, om ingen av dem redan jobbar.
+              Välj två ansatte — minst en av dem är alltid på jobb. Övriga vakter
+              fördelas rättvist (alla ska minst fylla sitt kontrakt); extra kan fylla
+              flera vakter samma dag.
             </p>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -335,12 +508,53 @@ function AutoFillModal({
             Generer forslag
           </button>
 
+          <div className="border-t pt-3 space-y-2">
+            <p className="text-sm font-medium">🤖 AI-assistent (valgfritt)</p>
+            <p className="text-xs text-gray-500">
+              Kopier et kompakt sammendrag → lim det inn hos AI-assistenten (f.eks. denne chatten)
+              og be om forslag → lim inn AI-svaret (JSON) under og klikk «Bruk AI-forslag».
+              Forslaget vises i forhåndsvisningen og lagres som vanlig.
+            </p>
+            <div className="flex gap-2 flex-wrap items-center">
+              <button
+                onClick={handleCopyAi}
+                disabled={!category || !periodStart || !periodEnd}
+                className="px-3 py-1.5 bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50 text-sm"
+              >
+                {aiCopied ? '✅ Kopiert til utklippstavle!' : '📋 Kopier AI-sammendrag'}
+              </button>
+            </div>
+            <textarea
+              value={aiText}
+              onChange={(e) => setAiText(e.target.value)}
+              placeholder='Lim inn AI-forslag her — JSON, f.eks. [{"employeeId":"abc","date":"2026-11-23","startTime":"08:45","endTime":"16:00"}]'
+              className="w-full p-2 border rounded text-xs h-20 font-mono"
+            />
+            <button
+              onClick={handleApplyAi}
+              disabled={!aiText.trim()}
+              className="px-3 py-1.5 bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50 text-sm"
+            >
+              📥 Bruk AI-forslag
+            </button>
+          </div>
+
           {result && (
             <div className="space-y-3">
               <div className="p-3 bg-blue-50 rounded-lg border border-blue-200 text-sm">
                 <strong>{totalNew} nye vakter</strong> foreslått i perioden {formatYMD(periodStart)} – {formatYMD(periodEnd)}
                 ({candidates.length} ansatte, {relevantDates.length} dager berørt).
                 {totalNew === 0 && ' Ingen dager mangler bemanning innenfor disse reglene.'}
+                {perEmployeeSummary.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+                    {perEmployeeSummary.map(r => (
+                      <span key={r.id} className="px-2 py-0.5 rounded bg-white border border-blue-200 text-gray-700" title={`Dager per uke: ${r.perUke.join(', ') || '—'}`}>
+                        {r.navn} ({r.pct} %): <strong>{r.nye}</strong> nye
+                        <span className="text-gray-500"> — mål {r.mal}/uke, mest {r.perUke[0] || 0}/5 på én uke</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {result.warnings.length > 0 && (
