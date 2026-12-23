@@ -22,6 +22,8 @@
 //   arbetsdagar per ansatt och vecka (befintliga vakter räknas med).
 // - Grundbemanningen fördelas jämnt över dagarna (den med minst
 //   arbetsdagar den veckan väljs först).
+// - Helgansatte TAR röda dagar (helg/helligdag) från fasta och växlar VARTANNAN HELG
+//   sinsemellan (pass 3k); ingen fast anställd ska ha mer än 3 fridagar i rad (pass 3l, mjuk).
 // - Jämna RØDE DAGAR: fasta och extra anställda delar helger + helligdager
 //   lika — på røda dager väljs den med färst røda dagar först.
 // - Valfritt «alltid en på jobb»-par (HÅRT): minst en ur paret jobbar VARJE dag
@@ -1565,6 +1567,254 @@ export const generateAutoFill = ({
         }
       }
       if (!progressed) break;
+    }
+  }
+
+  // Pass 3k: HELGANSATTE TAR RÖDA DAGAR FRÅN FASTA + VARTANNAN HELG (per Bjørn:
+  // "en extra ansatt ska få varannan helg och ta vakter från fast ansatta").
+  // För varje röd dags grupp (helg/helligdag): målet är att EN helgansatt täcker
+  // hela gruppen — helst den som INTE jobbade föregående grupp (varannan helg
+  // växlas mellan extra). Flytta därför alla genererade vakter i gruppen
+  // (från fasta OCH från andra extra) till mål-extra så långt det går.
+  // Hårda regler + par gäller. Körs efter 3j (hela/växlande helger), före 3l och 3i.
+  {
+    const dS = (ds, n) => { const [y, m, d] = ds.split('-').map(Number); return toDateStr(new Date(y, m - 1, d + n)); };
+    const busyOf = (id) => busyDatesByEmp.get(String(id)) || new Set();
+    const extraIds = candidates.filter(e => weekendOnly.has(String(e.id))).map(e => String(e.id));
+    const pairOkAfter = (ds, removeId, addId) => {
+      if (pairEmps.length === 0) return true;
+      return pairEmps.some(pe => {
+        const pid = String(pe.id);
+        if (addId && pid === String(addId)) return true;
+        if (removeId && pid === String(removeId)) return false;
+        return runBusyByEmpDate.has(`${pid}_${ds}`);
+      });
+    };
+    const canTake = (empId, ds) => {
+      const info = dayInfoByDate.get(ds);
+      if (!info) return false;
+      if (busyByEmpDate.has(`${String(empId)}_${ds}`)) return false;
+      const wk = weekKeyFor(info.date);
+      if ((workDaysByEmpWeek.get(`${String(empId)}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) return false;
+      if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || !weekendOnly.has(String(empId)))) return false;
+      if (!weekendOk(empId, info)) return false;
+      if (!consecOk(empId, ds)) return false;
+      return true;
+    };
+    const applyMove = (fromId, toId, ds) => {
+      if ((shifts || []).some(sh => sh.date === ds && String(sh.employeeId) === String(fromId))) return false;
+      const ai = assignments.findIndex(x => String(x.employeeId) === String(fromId) && x.date === ds);
+      if (ai < 0) return false;
+      const wk = weekKeyFor(dayInfoByDate.get(ds).date);
+      const fromEmp = candidates.find(c => String(c.id) === String(fromId));
+      const toEmp = candidates.find(c => String(c.id) === String(toId));
+      assignments[ai].employeeId = toEmp.id;
+      assignments[ai].employeeName = toEmp.name;
+      busyOf(fromId).delete(ds);
+      busyByEmpDate.delete(`${fromId}_${ds}`);
+      runBusyByEmpDate.delete(`${fromId}_${ds}`);
+      if (weekendIdx.has(ds) && workedWeekendByEmp.get(String(fromId))) workedWeekendByEmp.get(String(fromId)).delete(ds);
+      noteBusy(toId, ds);
+      busyByEmpDate.add(`${toId}_${ds}`);
+      runBusyByEmpDate.add(`${toId}_${ds}`);
+      workDaysByEmpWeek.set(`${fromId}_${wk}`, (workDaysByEmpWeek.get(`${fromId}_${wk}`) || 1) - 1);
+      workDaysByEmpWeek.set(`${toId}_${wk}`, (workDaysByEmpWeek.get(`${toId}_${wk}`) || 0) + 1);
+      plannedCount.set(String(fromId), (plannedCount.get(String(fromId)) || 1) - 1);
+      plannedCount.set(String(toId), (plannedCount.get(String(toId)) || 0) + 1);
+      if (weekendIdx.has(ds)) {
+        holidayCountByEmp.set(String(fromId), (holidayCountByEmp.get(String(fromId)) || 1) - 1);
+        holidayCountByEmp.set(String(toId), (holidayCountByEmp.get(String(toId)) || 0) + 1);
+        noteWeekendWork(toId, ds);
+      }
+      const names = namesByDate.get(ds);
+      if (names && fromEmp) {
+        const ni = names.indexOf(fromEmp.name);
+        if (ni >= 0) names[ni] = toEmp.name; else names.push(toEmp.name);
+      }
+      return true;
+    };
+    if (extraIds.length > 0) {
+      // röda dags grupper: helger (lör+sön) + enstaka röda vardagar (t.ex. juldagen)
+      const groups = [];
+      const seen = new Set();
+      for (const info of dayInfos) {
+        if (!info.isSunday) continue;
+        const sat = dS(info.dateStr, -1);
+        const satInfo = dayInfoByDate.get(sat);
+        if (satInfo && satInfo.isWeekend && !seen.has(sat)) {
+          groups.push([sat, info.dateStr]);
+          seen.add(sat); seen.add(info.dateStr);
+        }
+      }
+      for (const info of dayInfos) {
+        if ((info.isHoliday || info.isWeekend) && !seen.has(info.dateStr)) {
+          groups.push([info.dateStr]);
+          seen.add(info.dateStr);
+        }
+      }
+      // enkelriktad genomgång: håll reda på vem som tog FÖRRA gruppen (varannan helg)
+      let lastExtra = null;
+      for (let gi = 0; gi < groups.length; gi++) {
+        const g = groups[gi];
+        // mål-extra för gruppen: helst den som INTE tog förra gruppen, annars mest kapacitet
+        const cand = extraIds
+          .map(rId => ({ rId, n: g.filter(d => canTake(rId, d)).length }))
+          .filter(x => x.n > 0)
+          .sort((a, b) => ((a.rId === lastExtra ? 1 : 0) - (b.rId === lastExtra ? 1 : 0)) || b.n - a.n);
+        if (cand.length === 0) continue;
+        const tId = cand[0].rId;
+        let moved = false;
+          for (const ds of g) {
+            if (!canTake(tId, ds)) continue;
+            // alla andra som har en GENERERAD vakt denna dag (fasta eller andra extra) försöker flyttas till tId
+            const donors = [...new Set(assignments.filter(a => a.date === ds).map(a => String(a.employeeId)))]
+              .filter(dId => dId !== tId && pairOkAfter(ds, dId, tId))
+              .filter(dId => {
+                // helgansatt donator: flytta bara hela helgen (partnerdag också till tId), aldrig splittrad
+                if (!weekendOnly.has(dId)) return true;
+                const partner = weekendPartnerOf(ds);
+                if (partner && busyOf(dId).has(partner)) return canTake(tId, partner) && pairOkAfter(partner, dId, tId);
+                return true;
+              })
+              .sort((a, b) => {
+                // andra extra först (konsolidera till mål-extra), sedan fasta med flest dagar
+                const aX = weekendOnly.has(a) ? 0 : 1, bX = weekendOnly.has(b) ? 0 : 1;
+                return aX - bX || (plannedCount.get(b) || 0) - (plannedCount.get(a) || 0);
+              });
+            if (donors.length === 0) continue;
+            if (applyMove(donors[0], tId, ds)) moved = true;
+          }
+        if (moved) lastExtra = tId;
+      }
+    }
+  }
+
+  // Pass 3l: INGEN FAST ANSTÄLLD MED >3 FRIDAGAR I RAD (per Bjørn, mjuk regel:
+  // "helst ska ingen fast ansatt ha mer än 3 dager fri på rad"). Hitta följder
+  // av ≥4 lediga dagar hos fasta och försök flytta en vakt från någon som jobbar
+  // en dag i följden till den anställde (kantdagar först). Hårda regler + par
+  // gäller; fast donator får inte själv >3 fri i rad efter flytten och
+  // %-rättvisan (3i) får inte brytas; helgansatt donator flyttas bara hela
+  // helgen (aldrig splittrad). Körs efter 3k, före 3i.
+  {
+    const dS = (ds, n) => { const [y, m, d] = ds.split('-').map(Number); return toDateStr(new Date(y, m - 1, d + n)); };
+    const busyOf = (id) => busyDatesByEmp.get(String(id)) || new Set();
+    const pctOf = (emp) => { const p = Number(emp && emp.contractPercent); return p > 0 ? p : 100; };
+    const totalOf = (id) => (busyDatesByEmp.get(String(id)) || new Set()).size;
+    const maxFreeRun = (id) => {
+      let run = 0, max = 0;
+      for (const info of dayInfos) {
+        if (busyOf(id).has(info.dateStr)) run = 0;
+        else { run++; if (run > max) max = run; }
+      }
+      return max;
+    };
+    const pairOkAfter = (ds, removeId, addId) => {
+      if (pairEmps.length === 0) return true;
+      return pairEmps.some(pe => {
+        const pid = String(pe.id);
+        if (addId && pid === String(addId)) return true;
+        if (removeId && pid === String(removeId)) return false;
+        return runBusyByEmpDate.has(`${pid}_${ds}`);
+      });
+    };
+    const canTake = (empId, ds) => {
+      const info = dayInfoByDate.get(ds);
+      if (!info) return false;
+      if (busyByEmpDate.has(`${String(empId)}_${ds}`)) return false;
+      const wk = weekKeyFor(info.date);
+      if ((workDaysByEmpWeek.get(`${String(empId)}_${wk}`) || 0) >= MAX_DAYS_PER_WEEK) return false;
+      if (!(info.isWeekend || info.isHoliday || isJuleferie(ds) || !weekendOnly.has(String(empId)))) return false;
+      if (!weekendOk(empId, info)) return false;
+      if (!consecOk(empId, ds)) return false;
+      return true;
+    };
+    const applyMove = (fromId, toId, ds) => {
+      if ((shifts || []).some(sh => sh.date === ds && String(sh.employeeId) === String(fromId))) return false;
+      const ai = assignments.findIndex(x => String(x.employeeId) === String(fromId) && x.date === ds);
+      if (ai < 0) return false;
+      const wk = weekKeyFor(dayInfoByDate.get(ds).date);
+      const fromEmp = candidates.find(c => String(c.id) === String(fromId));
+      const toEmp = candidates.find(c => String(c.id) === String(toId));
+      assignments[ai].employeeId = toEmp.id;
+      assignments[ai].employeeName = toEmp.name;
+      busyOf(fromId).delete(ds);
+      busyByEmpDate.delete(`${fromId}_${ds}`);
+      runBusyByEmpDate.delete(`${fromId}_${ds}`);
+      if (weekendIdx.has(ds) && workedWeekendByEmp.get(String(fromId))) workedWeekendByEmp.get(String(fromId)).delete(ds);
+      noteBusy(toId, ds);
+      busyByEmpDate.add(`${toId}_${ds}`);
+      runBusyByEmpDate.add(`${toId}_${ds}`);
+      workDaysByEmpWeek.set(`${fromId}_${wk}`, (workDaysByEmpWeek.get(`${fromId}_${wk}`) || 1) - 1);
+      workDaysByEmpWeek.set(`${toId}_${wk}`, (workDaysByEmpWeek.get(`${toId}_${wk}`) || 0) + 1);
+      plannedCount.set(String(fromId), (plannedCount.get(String(fromId)) || 1) - 1);
+      plannedCount.set(String(toId), (plannedCount.get(String(toId)) || 0) + 1);
+      if (weekendIdx.has(ds)) {
+        holidayCountByEmp.set(String(fromId), (holidayCountByEmp.get(String(fromId)) || 1) - 1);
+        holidayCountByEmp.set(String(toId), (holidayCountByEmp.get(String(toId)) || 0) + 1);
+        noteWeekendWork(toId, ds);
+      }
+      const names = namesByDate.get(ds);
+      if (names && fromEmp) {
+        const ni = names.indexOf(fromEmp.name);
+        if (ni >= 0) names[ni] = toEmp.name; else names.push(toEmp.name);
+      }
+      return true;
+    };
+    let guard = 0;
+    while (guard++ < 200) {
+      let fixedAny = false;
+      for (const emp of candidates) {
+        if (weekendOnly.has(String(emp.id))) continue;
+        const id = String(emp.id);
+        if (maxFreeRun(id) <= 3) continue;
+        // första följd av ≥4 lediga dagar
+        let runStart = null, runLen = 0;
+        for (const info of dayInfos) {
+          if (busyOf(id).has(info.dateStr)) { runLen = 0; runStart = null; continue; }
+          if (runLen === 0) runStart = info.dateStr;
+          runLen++;
+          if (runLen >= 4) break;
+        }
+        if (runLen < 4) continue;
+        const runDays = [];
+        for (let i = 0; i < runLen; i++) runDays.push(dS(runStart, i));
+        const bn = (ds) => (busyOf(id).has(dS(ds, -1)) ? 1 : 0) + (busyOf(id).has(dS(ds, 1)) ? 1 : 0);
+        const tryDays = [...runDays].sort((a, b) => bn(b) - bn(a)); // kantdagar först
+        let fixed = false;
+        for (const ds of tryDays) {
+          if (fixed) break;
+          if (!canTake(id, ds)) continue;
+          const donors = [...new Set(assignments.filter(a => a.date === ds).map(a => String(a.employeeId)))]
+            .filter(dId => dId !== id && pairOkAfter(ds, dId, id))
+            .sort((a, b) => (plannedCount.get(b) || 0) - (plannedCount.get(a) || 0));
+          for (const dId of donors) {
+            if (fixed) break;
+            const dEmp = candidates.find(c => String(c.id) === dId);
+            // %-rättvisa (samma regel som 3i): högre % får aldrig färre totalt än lägre %
+            if (pctOf(dEmp) > pctOf(emp) && totalOf(dId) - 1 < totalOf(id) + 1) continue;
+            if (weekendOnly.has(dId)) {
+              // helgansatt donator: flytta bara hela helgen (aldrig splittrad)
+              const partner = weekendPartnerOf(ds);
+              const partnerWorked = partner && busyOf(dId).has(partner);
+              if (partnerWorked) {
+                if (!canTake(id, partner) || !pairOkAfter(partner, dId, id)) continue;
+                applyMove(dId, id, ds);
+                applyMove(dId, id, partner);
+                fixed = true; fixedAny = true;
+              } else {
+                applyMove(dId, id, ds);
+                fixed = true; fixedAny = true;
+              }
+            } else {
+              applyMove(dId, id, ds);
+              if (maxFreeRun(dId) > 3) { applyMove(id, dId, ds); continue; } // donatorn får inte heller >3 fri i rad
+              fixed = true; fixedAny = true;
+            }
+          }
+        }
+      }
+      if (!fixedAny) break;
     }
   }
 
