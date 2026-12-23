@@ -322,11 +322,12 @@ export const generateAutoFill = ({
     };
   });
 
-  // PRIORITERAD DAGORDNING (2026-11-12): helligdager fylles FÖRST, sen
-  // søndager, sen övriga ukedagar — inom varje grupp kronologiskt. Pass 1
-  // och 2 fyller i den ordningen, så när veckotaket/personbristen tar slut
-  // är det alltid vardagarna som blir ofyllda först — aldrig røde dager.
-  const dayPrio = (info) => (info.isHoliday ? 0 : info.isSunday ? 1 : 2);
+  // PRIORITERAD DAGORDNING (per Bjørn): helligdager först, sen söndager, sen lördagar,
+  // sen MÅNDAGAR, sen övriga vardagar — inom varje grupp kronologiskt. Pass 1 och 2
+  // fyller i den ordningen, så när veckotaket tar slut blir det alltid tis–fre som
+  // blir ofyllda först — aldrig helger/måndagar/röda dagar.
+  const dayPrio = (info) =>
+    info.isHoliday ? 0 : info.isSunday ? 1 : info.isWeekend ? 2 : info.date.getDay() === 1 ? 3 : 4;
   const orderedDays = [...dayInfos].sort((a, b) =>
     dayPrio(a) - dayPrio(b) || a.dateStr.localeCompare(b.dateStr));
 
@@ -715,7 +716,9 @@ export const generateAutoFill = ({
   // veckodagarna — annars kan 5-dagarstaket vara förbrukat när helgen kommer
   // (t.ex. lørdag 28.11 kunde inte täckas). Max 2 røde dagar i rad gäller fortfarande.
   const pairOrderDays = [...dayInfos].sort((a, b) =>
-    ((b.isWeekend || b.isHoliday) - (a.isWeekend || a.isHoliday)) || a.dateStr.localeCompare(b.dateStr));
+    ((b.isWeekend || b.isHoliday) - (a.isWeekend || a.isHoliday))
+    || ((b.date.getDay() === 1 ? 1 : 0) - (a.date.getDay() === 1 ? 1 : 0))
+    || a.dateStr.localeCompare(b.dateStr));
   // (röd-dags-rotation mellan parmedlemmar sker nu deterministiskt i sortedPairCandidates)
   for (const info of pairOrderDays) {
     if (pairEmps.length === 0 || pairCovered(info)) continue;
@@ -1156,7 +1159,8 @@ export const generateAutoFill = ({
   // aldrig får en ensam helgdag (hela helger gäller även här). Varningarna byggs om
   // från slutresultatet.
   {
-    for (const info of dayInfos) {
+    // Prioritert ordning (per Bjørn): helger/måndagar/røde dager fylls först även här.
+    for (const info of orderedDays) {
       let guard = 0;
       while (guard++ < 10) {
         const planned = assignments.filter(a => a.date === info.dateStr).length;
