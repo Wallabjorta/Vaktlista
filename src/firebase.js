@@ -834,6 +834,22 @@ export const subscribeToShiftTemplates = (callback) => {
   });
 };
 
+// ===== STANDARD VAKTTID (grunnmal for nye vakter, t.ex. 08:45-16:30) =====
+// Lagres i staffingConfig-dokumentet (defaultShiftTimes-feltet), samma som vaktmallarna.
+export const subscribeToDefaultShiftTimes = (callback) => {
+  return onSnapshot(doc(db, "staffingConfig", STAFFING_CONFIG_DOC), (snap) => {
+    const data = snap.exists() ? snap.data() : {};
+    const d = data.defaultShiftTimes || {};
+    callback({ start: d.start || '08:45', end: d.end || '16:00' });
+  });
+};
+
+export const saveDefaultShiftTimes = async ({ start, end }) => {
+  if (!start || !end) throw new Error('Start- og sluttid må fylles ut');
+  if (start >= end) throw new Error('Sluttid må være etter starttid');
+  await setDoc(doc(db, "staffingConfig", STAFFING_CONFIG_DOC), { defaultShiftTimes: { start, end } }, { merge: true });
+};
+
 // ===== DATA MIGRATION FROM LOCALSTORAGE =====
 
 /**

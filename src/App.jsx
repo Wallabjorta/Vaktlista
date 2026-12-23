@@ -1,5 +1,5 @@
 import { toLocalYMD, parseLocalYMD } from './utils/dates';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import ShiftCalendar from './components/ShiftCalendar';
 import OverviewCalendar from './components/OverviewCalendar';
 import GroupOverviewCalendar from './components/GroupOverviewCalendar';
@@ -37,7 +37,8 @@ import {
   getSwapRequestsByEmployee,
   logAdminAction,
   getAuditLogs,
-  functionsUrl
+  functionsUrl,
+  saveDefaultShiftTimes as saveDefaultShiftTimesFirebase
 } from './firebase';
 import AuditLogView from './components/AuditLogView';
 import GroupEventModal from './components/GroupEventModal';
@@ -128,6 +129,7 @@ function App() {
     shifts,
     departments,
     shiftTemplates,
+    defaultShiftTimes,
     loading,
     error,
     addEmployee: addEmployeeFirebase,
@@ -182,17 +184,33 @@ function App() {
   const [employeeToDelete, setEmployeeToDelete] = useState(null);
   const [selectedDates, setSelectedDates] = useState([]);
   const [selectedEmployeeForBulk, setSelectedEmployeeForBulk] = useState(null);
+  // Standard vakttid (grunnmal) från Firestore — används för nya vakter.
+  // Läses via ref så även useCallback-hanterare får aktuellt värde utan dep-ändringar.
+  const defaultShiftTimesRef = useRef(null);
+  useEffect(() => { defaultShiftTimesRef.current = defaultShiftTimes; }, [defaultShiftTimes]);
+  const defTimes = () => defaultShiftTimesRef.current || DEFAULT_SHIFT_TIMES;
+
   const [newShift, setNewShift] = useState({
     employeeId: "",
     departmentId: "",
     date: toLocalYMD(new Date()),
-    startTime: DEFAULT_SHIFT_TIMES.start,
-    endTime: DEFAULT_SHIFT_TIMES.end,
+    startTime: defTimes().start,
+    endTime: defTimes().end,
     comment: ""
   });
 
   // Hent norske helligdager dynamisk
   const { holidays: holidaysObj } = useNorwegianHolidays([2024, 2025, 2026, 2027]);
+
+  // När standardtiden laddas från Firestore: uppdatera newShift om användaren
+  // inte redan ändrat tiderna från den hårdkodade fallbacken.
+  useEffect(() => {
+    if (!defaultShiftTimes) return;
+    setNewShift(prev => (prev.startTime === '08:45' && prev.endTime === '16:00')
+      ? { ...prev, startTime: defaultShiftTimes.start, endTime: defaultShiftTimes.end }
+      : prev);
+  }, [defaultShiftTimes]);
+
   const holidays = Object.keys(holidaysObj);
   
   // Validering av norske arbeidslover
@@ -388,8 +406,8 @@ function App() {
         employeeId: "",
         departmentId: selectedDepartment || "",
         date: toLocalYMD(new Date()),
-        startTime: DEFAULT_SHIFT_TIMES.start,
-        endTime: DEFAULT_SHIFT_TIMES.end,
+        startTime: defTimes().start,
+        endTime: defTimes().end,
         comment: ""
       });
       setSelectedDates([]);
@@ -467,8 +485,8 @@ function App() {
         ...prev,
         employeeId: "",
         date: toLocalYMD(new Date()),
-        startTime: DEFAULT_SHIFT_TIMES.start,
-        endTime: DEFAULT_SHIFT_TIMES.end,
+        startTime: defTimes().start,
+        endTime: defTimes().end,
         comment: ""
       }));
       if (warnings.length > 0) {
@@ -676,8 +694,8 @@ function App() {
               employeeId: request.employeeId,
               departmentId: "dept-6",
               date: dateStr,
-              startTime: DEFAULT_SHIFT_TIMES.start,
-              endTime: DEFAULT_SHIFT_TIMES.end,
+              startTime: defTimes().start,
+              endTime: defTimes().end,
               comment: "Fridag (godkjent forespørsel)",
               breaks: []
             });
@@ -738,8 +756,8 @@ function App() {
       employeeId: employeeId,
       departmentId: deptId || selectedDepartment || "",
       date: date,
-      startTime: DEFAULT_SHIFT_TIMES.start,
-      endTime: DEFAULT_SHIFT_TIMES.end
+      startTime: defTimes().start,
+      endTime: defTimes().end
     });
     setShowAddShiftModal(true);
   }, [currentUser?.isAdmin, selectedDepartment, validate]);
@@ -915,6 +933,16 @@ function App() {
     }
   }, [deleteDepartmentFirebase]);
 
+  const handleSaveDefaultShiftTimes = useCallback(async (times) => {
+    try {
+      await saveDefaultShiftTimesFirebase(times);
+      await logAdminAction(currentUser, 'default_shift_times_save', times);
+    } catch (error) {
+      console.error('Error saving default shift times:', error);
+      alert('Feil ved lagring av standard vakttid: ' + error.message);
+    }
+  }, [currentUser]);
+
   const handleAddShiftTemplate = useCallback(async (template) => {
     try {
       await addShiftTemplateFirebase(template);
@@ -1054,8 +1082,8 @@ function App() {
                         employeeId: "",
                         departmentId: selectedDepartment || "",
                         date: toLocalYMD(new Date()),
-                        startTime: DEFAULT_SHIFT_TIMES.start,
-                        endTime: DEFAULT_SHIFT_TIMES.end
+                        startTime: defTimes().start,
+                        endTime: defTimes().end
                       });
                     }
                     setShowAddShiftModal(true);
@@ -1116,6 +1144,7 @@ function App() {
               shifts={shifts}
               departments={departments}
               shiftTemplates={shiftTemplates}
+              defaultShiftTimes={defaultShiftTimes || DEFAULT_SHIFT_TIMES}
               holidays={holidays}
               vacations={VACATIONS}
               selectedDepartment={selectedDepartment}
@@ -1352,6 +1381,7 @@ function App() {
           shifts={shifts}
           departments={departments}
           shiftTemplates={shiftTemplates}
+          defaultShiftTimes={defaultShiftTimes || DEFAULT_SHIFT_TIMES}
           holidays={Object.keys(holidaysObj || {})}
           vacations={VACATIONS}
           selectedDepartment={selectedDepartment}
@@ -1448,6 +1478,7 @@ function App() {
       {showShiftTemplateModal && (
         <ShiftTemplateModal
           templates={shiftTemplates}
+          onSaveDefault={handleSaveDefaultShiftTimes}
           onAdd={handleAddShiftTemplate}
           onDelete={handleDeleteShiftTemplate}
           onClose={() => setShowShiftTemplateModal(false)}

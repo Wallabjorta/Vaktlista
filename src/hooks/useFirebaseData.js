@@ -22,6 +22,7 @@ import {
   updateShiftTemplate,
   deleteShiftTemplate,
   subscribeToShiftTemplates,
+  subscribeToDefaultShiftTimes,
   migrateFromLocalStorage,
   normalizeDepartments
 } from '../firebase';
@@ -56,6 +57,7 @@ export default function useFirebaseData({ shiftsUntil = null } = {}) {
   const [shifts, setShifts] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [shiftTemplates, setShiftTemplates] = useState([]);
+  const [defaultShiftTimes, setDefaultShiftTimes] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [migrated, setMigrated] = useState(false);
@@ -167,6 +169,10 @@ export default function useFirebaseData({ shiftsUntil = null } = {}) {
     const unsubscribeShiftTemplates = subscribeToShiftTemplates((tpls) => {
       setShiftTemplates(tpls);
     });
+
+    const unsubscribeDefaultShiftTimes = subscribeToDefaultShiftTimes((d) => {
+      setDefaultShiftTimes(d);
+    });
     
     // Initial load
     loadData();
@@ -177,6 +183,7 @@ export default function useFirebaseData({ shiftsUntil = null } = {}) {
       unsubscribeShifts();
       unsubscribeDepartments();
       unsubscribeShiftTemplates();
+    unsubscribeDefaultShiftTimes();
     };
   }, [loadData, windowEnd]);
 
@@ -340,6 +347,7 @@ export default function useFirebaseData({ shiftsUntil = null } = {}) {
     shifts,
     departments,
     shiftTemplates,
+    defaultShiftTimes,
     loading,
     error,
     migrated,
