@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { subscribeToRevenues, subscribeToStaffingConfig, recommendStaffing } from '../firebase';
 import { generateAutoFill, toDateStr } from '../utils/autoFill';
 import { EMPLOYEE_CATEGORIES, inferCategory, deptNameToCategory } from './ShiftCalendar';
@@ -62,10 +62,15 @@ function AutoFillModal({
   const [revenues, setRevenues] = useState([]);
   const [configs, setConfigs] = useState(null);
 
+  const lastSyncedDef = useRef(null);
   useEffect(() => {
-    if (!defaultShiftTimes) return;
-    setStartTime(prev => prev === '08:45' ? defaultShiftTimes.start : prev);
-    setEndTime(prev => prev === '16:00' ? defaultShiftTimes.end : prev);
+    const s0 = defaultShiftTimes?.start, e0 = defaultShiftTimes?.end;
+    if (!s0 || !e0) return;
+    const last = lastSyncedDef.current;
+    if (last && last.s === s0 && last.e === e0) return;
+    lastSyncedDef.current = { s: s0, e: e0 };
+    setStartTime(prev => prev === '08:45' ? s0 : prev);
+    setEndTime(prev => prev === '16:00' ? e0 : prev);
   }, [defaultShiftTimes]);
 
   useEffect(() => {

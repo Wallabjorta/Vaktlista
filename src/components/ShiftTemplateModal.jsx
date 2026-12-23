@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 function ShiftTemplateModal({ templates = [], defaultShiftTimes = { start: '08:45', end: '16:00' }, onSaveDefault, onAdd, onDelete, onClose }) {
   const [name, setName] = useState('');
@@ -7,9 +7,17 @@ function ShiftTemplateModal({ templates = [], defaultShiftTimes = { start: '08:4
   const [defStart, setDefStart] = useState(defaultShiftTimes.start || '08:45');
   const [defEnd, setDefEnd] = useState(defaultShiftTimes.end || '16:00');
 
+  // Synka bara när det SPARADE värdet ändras — aldrig när bara props-objektet
+  // är nytt (default-parametern skapar nytt objekt varje render, annars nollställs fälten).
+  const lastSyncedDef = useRef(null);
   useEffect(() => {
-    setDefStart(defaultShiftTimes.start || '08:45');
-    setDefEnd(defaultShiftTimes.end || '16:00');
+    const s0 = (defaultShiftTimes && defaultShiftTimes.start) || '08:45';
+    const e0 = (defaultShiftTimes && defaultShiftTimes.end) || '16:00';
+    const last = lastSyncedDef.current;
+    if (last && last.s === s0 && last.e === e0) return;
+    lastSyncedDef.current = { s: s0, e: e0 };
+    setDefStart(s0);
+    setDefEnd(e0);
   }, [defaultShiftTimes]);
 
   const handleSaveDefault = () => {

@@ -1402,6 +1402,7 @@ function App() {
       {autoFillDates && currentUser?.isSuperadmin && (
         <AutoFillModal
           dates={autoFillDates}
+          defaultShiftTimes={defaultShiftTimes || DEFAULT_SHIFT_TIMES}
           employees={employees}
           allEmployees={employees}
           shifts={shifts}
@@ -1478,6 +1479,7 @@ function App() {
       {showShiftTemplateModal && (
         <ShiftTemplateModal
           templates={shiftTemplates}
+          defaultShiftTimes={defaultShiftTimes || DEFAULT_SHIFT_TIMES}
           onSaveDefault={handleSaveDefaultShiftTimes}
           onAdd={handleAddShiftTemplate}
           onDelete={handleDeleteShiftTemplate}
