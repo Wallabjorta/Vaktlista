@@ -1,5 +1,5 @@
 import { getISOWeekNumber } from '../utils/weekNumber';
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { EMPLOYEE_CATEGORIES, groupByShiftCategory } from './ShiftCalendar';
 import GroupBarsRow from './GroupBarsRow';
 import { subscribeToRevenues, subscribeToStaffingConfig, recommendStaffing } from '../firebase';
@@ -251,10 +251,15 @@ function OverviewCalendar({
     comment: ''
   });
 
+  const lastSyncedDef = useRef(null);
   useEffect(() => {
-    if (!defaultShiftTimes) return;
+    const s0 = defaultShiftTimes?.start, e0 = defaultShiftTimes?.end;
+    if (!s0 || !e0) return;
+    const last = lastSyncedDef.current;
+    if (last && last.s === s0 && last.e === e0) return;
+    lastSyncedDef.current = { s: s0, e: e0 };
     setBulkForm(prev => (prev.startTime === '08:45' && prev.endTime === '16:00')
-      ? { ...prev, startTime: defaultShiftTimes.start, endTime: defaultShiftTimes.end }
+      ? { ...prev, startTime: s0, endTime: e0 }
       : prev);
   }, [defaultShiftTimes]);
 
