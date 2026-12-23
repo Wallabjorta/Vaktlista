@@ -45,6 +45,7 @@ function AutoFillModal({
   departments = [],
   holidays = [],
   currentUser,
+  defaultShiftTimes = { start: '08:45', end: '16:00' },
   saving = false,
   onSave,
   onClose
@@ -52,14 +53,20 @@ function AutoFillModal({
   const [category, setCategory] = useState('');
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
-  const [startTime, setStartTime] = useState('08:45');
-  const [endTime, setEndTime] = useState('16:00');
+  const [startTime, setStartTime] = useState(defaultShiftTimes?.start || '08:45');
+  const [endTime, setEndTime] = useState(defaultShiftTimes?.end || '16:00');
   const [pairId1, setPairId1] = useState('');
   const [pairId2, setPairId2] = useState('');
   const [weekendOnlyIds, setWeekendOnlyIds] = useState([]);
   const [result, setResult] = useState(null);
   const [revenues, setRevenues] = useState([]);
   const [configs, setConfigs] = useState(null);
+
+  useEffect(() => {
+    if (!defaultShiftTimes) return;
+    setStartTime(prev => prev === '08:45' ? defaultShiftTimes.start : prev);
+    setEndTime(prev => prev === '16:00' ? defaultShiftTimes.end : prev);
+  }, [defaultShiftTimes]);
 
   useEffect(() => {
     const unsub1 = subscribeToRevenues(revs => setRevenues(revs));

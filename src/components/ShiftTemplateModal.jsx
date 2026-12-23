@@ -1,9 +1,22 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
-function ShiftTemplateModal({ templates = [], onAdd, onDelete, onClose }) {
+function ShiftTemplateModal({ templates = [], defaultShiftTimes = { start: '08:45', end: '16:00' }, onSaveDefault, onAdd, onDelete, onClose }) {
   const [name, setName] = useState('');
   const [startTime, setStartTime] = useState('08:45');
   const [endTime, setEndTime] = useState('16:00');
+  const [defStart, setDefStart] = useState(defaultShiftTimes.start || '08:45');
+  const [defEnd, setDefEnd] = useState(defaultShiftTimes.end || '16:00');
+
+  useEffect(() => {
+    setDefStart(defaultShiftTimes.start || '08:45');
+    setDefEnd(defaultShiftTimes.end || '16:00');
+  }, [defaultShiftTimes]);
+
+  const handleSaveDefault = () => {
+    if (!defStart || !defEnd) { alert('Fyll ut start- og sluttid!'); return; }
+    if (defStart >= defEnd) { alert('Sluttid må være etter starttid!'); return; }
+    onSaveDefault && onSaveDefault({ start: defStart, end: defEnd });
+  };
 
   const sorted = templates.slice().sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
   const label = (t) => t.name ? `${t.name} (${t.startTime}-${t.endTime})` : `${t.startTime}-${t.endTime}`;
@@ -27,6 +40,29 @@ function ShiftTemplateModal({ templates = [], onAdd, onDelete, onClose }) {
         <p className="text-sm text-gray-600 mb-3">
           Forhåndsdefinerte vakttider som kan velges raskt når man legger til vakt.
         </p>
+
+        <div className="mb-4 p-3 bg-indigo-50 border border-indigo-200 rounded">
+          <h3 className="text-sm font-semibold mb-1">Standard vakttid (grunnmal for nye vakter)</h3>
+          <p className="text-xs text-gray-600 mb-2">
+            Nye vakter får denne tiden som standard. Endre når dere bytter stengetid (f.eks. 16:30, deretter 17:00).
+          </p>
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <label className="block text-xs font-medium mb-1">Starttid</label>
+              <input type="time" value={defStart} onChange={(e) => setDefStart(e.target.value)}
+                className="w-full p-2 border rounded" required />
+            </div>
+            <div className="flex-1">
+              <label className="block text-xs font-medium mb-1">Sluttid</label>
+              <input type="time" value={defEnd} onChange={(e) => setDefEnd(e.target.value)}
+                className="w-full p-2 border rounded" required />
+            </div>
+            <button type="button" onClick={handleSaveDefault}
+              className="px-3 py-2 bg-indigo-600 text-white rounded text-sm hover:bg-indigo-700 whitespace-nowrap">
+              Lagre
+            </button>
+          </div>
+        </div>
 
         <ul className="mb-4 space-y-1">
           {sorted.length === 0 && (

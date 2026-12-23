@@ -52,6 +52,7 @@ function OverviewCalendar({
   holidays = [],
   vacations = {},
   shiftTemplates = [],
+  defaultShiftTimes = { start: '08:45', end: '16:00' },
   onBulkAddShifts,
   onDeleteShift,
   onClose,
@@ -245,10 +246,17 @@ function OverviewCalendar({
   };
   const [bulkForm, setBulkForm] = useState({
     departmentId: '',
-    startTime: '08:45',
-    endTime: '16:00',
+    startTime: defaultShiftTimes?.start || '08:45',
+    endTime: defaultShiftTimes?.end || '16:00',
     comment: ''
   });
+
+  useEffect(() => {
+    if (!defaultShiftTimes) return;
+    setBulkForm(prev => (prev.startTime === '08:45' && prev.endTime === '16:00')
+      ? { ...prev, startTime: defaultShiftTimes.start, endTime: defaultShiftTimes.end }
+      : prev);
+  }, [defaultShiftTimes]);
 
   // Filter employees by department if needed
   const filteredEmployees = selectedDepartment 
