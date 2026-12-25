@@ -164,13 +164,13 @@ function App() {
   }, []);
 
   // Daglig bemanningsvurdering: samma klikk på samme verdi igjen fjerner vurderingen
-  const handleRateStaffing = useCallback(async (dateStr, rating) => {
+  const handleRateStaffing = useCallback(async (dateStr, location, rating) => {
     if (!currentUser?.id) return;
-    const mine = (staffingFeedback || []).find(f => f.date === dateStr && String(f.employeeId) === String(currentUser.id));
+    const mine = (staffingFeedback || []).find(f => f.date === dateStr && f.location === location && String(f.employeeId) === String(currentUser.id));
     if (mine && Number(mine.rating) === Number(rating)) {
-      await deleteStaffingFeedback(dateStr, currentUser.id);
+      await deleteStaffingFeedback(dateStr, location, currentUser.id);
     } else {
-      await saveStaffingFeedback({ date: dateStr, employeeId: currentUser.id, employeeName: currentUser.name, rating });
+      await saveStaffingFeedback({ date: dateStr, location, employeeId: currentUser.id, employeeName: currentUser.name, rating });
     }
   }, [currentUser, staffingFeedback]);
 

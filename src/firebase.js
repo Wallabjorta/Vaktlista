@@ -693,9 +693,10 @@ export const subscribeToStaffingFeedback = (callback) => {
   });
 };
 
-export const saveStaffingFeedback = async ({ date, employeeId, employeeName, rating }) => {
-  await setDoc(doc(db, "staffingFeedback", `${date}_${employeeId}`), {
+export const saveStaffingFeedback = async ({ date, location, employeeId, employeeName, rating }) => {
+  await setDoc(doc(db, "staffingFeedback", `${date}_${location}_${employeeId}`), {
     date,
+    location,
     employeeId,
     employeeName: employeeName || '',
     rating: Number(rating),
@@ -703,8 +704,8 @@ export const saveStaffingFeedback = async ({ date, employeeId, employeeName, rat
   }, { merge: true });
 };
 
-export const deleteStaffingFeedback = async (date, employeeId) => {
-  await deleteDoc(doc(db, "staffingFeedback", `${date}_${employeeId}`));
+export const deleteStaffingFeedback = async (date, location, employeeId) => {
+  await deleteDoc(doc(db, "staffingFeedback", `${date}_${location}_${employeeId}`));
 };
 
 export const deleteShift = async (id) => {

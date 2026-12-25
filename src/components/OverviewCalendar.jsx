@@ -557,16 +557,21 @@ function OverviewCalendar({
                   })}
                 </tr>
               )}
-              <tr className="border-b bg-amber-50" title="Daglig vurdering av bemanning: −1 = for få på jobb, 0 = passe, +1 = for mange">
+              {[
+                { loc: 'øst', label: 'Vurdering Ø' },
+                { loc: 'st', label: 'Vurdering V' },
+              ].filter(({ loc }) => currentUser?.isSuperadmin || currentUser?.rateLocation === loc)
+                .map(({ loc, label }) => (
+              <tr key={`rate-${loc}`} className="border-b bg-amber-50" title={`Daglig vurdering av bemanning ${loc === 'øst' ? 'Øst' : 'Vest'}: −1 = for få på jobb, 0 = passe, +1 = for mange`}>
                 <td className="p-1 border-r text-xs font-medium text-gray-700 bg-amber-50 sticky left-0 z-10" style={{ minWidth: '70px' }}>
-                  Vurdering
+                  {label}
                 </td>
                 {dates.map((date, dateIndex) => {
                   const dateStr = toDateStr(date);
-                  const fb = (staffingFeedback || []).filter(f => f.date === dateStr);
+                  const fb = (staffingFeedback || []).filter(f => f.date === dateStr && f.location === loc);
                   const sum = fb.reduce((acc, f) => acc + (Number(f.rating) || 0), 0);
                   const mine = currentUser ? fb.find(f => String(f.employeeId) === String(currentUser.id)) : null;
-                  const canRate = !!(currentUser && onRateStaffing && (currentUser.canRateStaffing || currentUser.isAdmin || currentUser.isSuperadmin));
+                  const canRate = !!(currentUser && onRateStaffing && (currentUser.isSuperadmin || currentUser.rateLocation === loc));
                   const badgeClass = sum > 0
                     ? 'px-1 rounded bg-blue-500 text-white font-bold'
                     : sum < 0
@@ -586,7 +591,7 @@ function OverviewCalendar({
                             <button
                               key={r}
                               type="button"
-                              onClick={(e) => { e.stopPropagation(); onRateStaffing(dateStr, r); }}
+                              onClick={(e) => { e.stopPropagation(); onRateStaffing(dateStr, loc, r); }}
                               className={`px-0.5 rounded border text-[9px] leading-3 ${mine && Number(mine.rating) === r ? 'bg-amber-600 text-white border-amber-700 font-bold' : 'bg-white text-gray-600 border-gray-300 hover:bg-amber-100'}`}
                               title={r === 1 ? 'For mange på jobb (+1)' : r === -1 ? 'For få på jobb (−1)' : 'Passe bemanning (0)'}
                             >
@@ -599,6 +604,7 @@ function OverviewCalendar({
                   );
                 })}
               </tr>
+                ))}
               {categoryGroups.flatMap(([category, categoryEmployees]) => [
                 <tr key={`cat-${category}`} className="border-b-2 border-gray-700 bg-gray-700 text-white">
                   <td
