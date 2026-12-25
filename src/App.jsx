@@ -164,15 +164,11 @@ function App() {
   }, []);
 
   // Daglig bemanningsvurdering: samma klikk på samme verdi igjen fjerner vurderingen
-  // Daglig bemanningsvurdering med −/+ (klikk flere ganger: −3..+3). rating 0 = fjern vurdering.
+  // Daglig bemanningsvurdering med −/+ (klikk flere ganger: −3..+3). Även 0 ("passe") LAGRAS
+  // (grön i statistiken) — per Bjørn. För att ta bort en vurdering helt: radera dokumentet i Firestore.
   const handleRateStaffing = useCallback(async (dateStr, location, rating) => {
     if (!currentUser?.id) return;
-    const r = Number(rating);
-    if (!r) {
-      await deleteStaffingFeedback(dateStr, location, currentUser.id);
-    } else {
-      await saveStaffingFeedback({ date: dateStr, location, employeeId: currentUser.id, employeeName: currentUser.name, rating: r });
-    }
+    await saveStaffingFeedback({ date: dateStr, location, employeeId: currentUser.id, employeeName: currentUser.name, rating: Number(rating) });
   }, [currentUser]);
 
   const [showHistory, setShowHistory] = useState(false);
