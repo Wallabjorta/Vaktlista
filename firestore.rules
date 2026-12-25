@@ -30,7 +30,7 @@ service cloud.firestore {
         signedIn() &&
         resource.data.email == request.auth.token.email &&
         !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['isAdmin', 'isSuperadmin', 'email'])
+          .hasAny(['isAdmin', 'isSuperadmin', 'email', 'canRateStaffing'])
       );
     }
 
@@ -68,6 +68,23 @@ service cloud.firestore {
     match /swapRequests/{requestId} {
       allow read: if true;
       allow write: if signedIn();
+    }
+
+    // Daglig bemanningsvurdering (-1 = for få på jobb, 0 = passe, +1 = for mange).
+    // Läs öppet. Skriv bara inloggade; doc-id måste vara "<date>_<employeeId>"
+    // så en ansatt bara kan ha EN vurdering per dag (upsert), och employeeId
+    // får inte ändras på update.
+    match /staffingFeedback/{feedbackId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && feedbackId == request.resource.data.date + '_' + request.resource.data.employeeId
+        && request.resource.data.date is string
+        && request.resource.data.employeeId is string
+        && request.resource.data.rating in [-1, 0, 1];
+      allow update: if signedIn()
+        && resource.data.employeeId == request.resource.data.employeeId
+        && request.resource.data.rating in [-1, 0, 1];
+      allow delete: if signedIn();
     }
 
     // Granskningslogg: alla inloggade får skapa poster, bara admin får ändra/radera.

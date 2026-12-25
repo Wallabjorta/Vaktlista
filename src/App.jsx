@@ -45,7 +45,10 @@ import {
   refreshIdToken,
   onAuthChange,
   sendPasswordResetEmailByAddress,
-  callResetAuthPassword
+  callResetAuthPassword,
+  subscribeToStaffingFeedback,
+  saveStaffingFeedback,
+  deleteStaffingFeedback
 } from './firebase';
 import AuditLogView from './components/AuditLogView';
 import GroupEventModal from './components/GroupEventModal';
@@ -154,6 +157,23 @@ function App() {
 
   const [selectedDepartment, setSelectedDepartment] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
+  const [staffingFeedback, setStaffingFeedback] = useState([]);
+  useEffect(() => {
+    const unsub = subscribeToStaffingFeedback((fb) => setStaffingFeedback(fb || []));
+    return () => unsub && unsub();
+  }, []);
+
+  // Daglig bemanningsvurdering: samma klikk på samme verdi igjen fjerner vurderingen
+  const handleRateStaffing = useCallback(async (dateStr, rating) => {
+    if (!currentUser?.id) return;
+    const mine = (staffingFeedback || []).find(f => f.date === dateStr && String(f.employeeId) === String(currentUser.id));
+    if (mine && Number(mine.rating) === Number(rating)) {
+      await deleteStaffingFeedback(dateStr, currentUser.id);
+    } else {
+      await saveStaffingFeedback({ date: dateStr, employeeId: currentUser.id, employeeName: currentUser.name, rating });
+    }
+  }, [currentUser, staffingFeedback]);
+
   const [showHistory, setShowHistory] = useState(false);
   const [employeeSort, setEmployeeSort] = useState('name');
   const [showLoginModal, setShowLoginModal] = useState(false);
@@ -1443,6 +1463,8 @@ function App() {
           onDeleteGroupEvent={handleDeleteGroupEvent}
           onShowGroupOverview={() => setShowGroupOverview(true)}
           onAutoFill={(dates) => setAutoFillDates(dates)}
+          staffingFeedback={staffingFeedback}
+          onRateStaffing={handleRateStaffing}
         />
       )}
 
