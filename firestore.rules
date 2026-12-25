@@ -81,11 +81,11 @@ service cloud.firestore {
         && request.resource.data.date is string
         && request.resource.data.location in ['øst', 'st']
         && request.resource.data.employeeId is string
-        && request.resource.data.rating in [-1, 0, 1];
+        && request.resource.data.rating in [-3, -2, -1, 0, 1, 2, 3];
       allow update: if signedIn()
         && resource.data.employeeId == request.resource.data.employeeId
         && resource.data.location == request.resource.data.location
-        && request.resource.data.rating in [-1, 0, 1];
+        && request.resource.data.rating in [-3, -2, -1, 0, 1, 2, 3];
       allow delete: if signedIn();
     }
 

@@ -164,15 +164,16 @@ function App() {
   }, []);
 
   // Daglig bemanningsvurdering: samma klikk på samme verdi igjen fjerner vurderingen
+  // Daglig bemanningsvurdering med −/+ (klikk flere ganger: −3..+3). rating 0 = fjern vurdering.
   const handleRateStaffing = useCallback(async (dateStr, location, rating) => {
     if (!currentUser?.id) return;
-    const mine = (staffingFeedback || []).find(f => f.date === dateStr && f.location === location && String(f.employeeId) === String(currentUser.id));
-    if (mine && Number(mine.rating) === Number(rating)) {
+    const r = Number(rating);
+    if (!r) {
       await deleteStaffingFeedback(dateStr, location, currentUser.id);
     } else {
-      await saveStaffingFeedback({ date: dateStr, location, employeeId: currentUser.id, employeeName: currentUser.name, rating });
+      await saveStaffingFeedback({ date: dateStr, location, employeeId: currentUser.id, employeeName: currentUser.name, rating: r });
     }
-  }, [currentUser, staffingFeedback]);
+  }, [currentUser]);
 
   const [showHistory, setShowHistory] = useState(false);
   const [employeeSort, setEmployeeSort] = useState('name');
