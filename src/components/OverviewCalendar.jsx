@@ -62,6 +62,8 @@ function OverviewCalendar({
   onDeleteGroupEvent,
   onShowGroupOverview,
   onAutoFill,
+  staffingFeedback = [],
+  onRateStaffing,
   onEditShift,
   embedded = false
 }) {
@@ -534,7 +536,63 @@ function OverviewCalendar({
                   })}
                 </tr>
               )}
-              {categoryGroups.flatMap(([category, categoryEmployees]) => [
+              {[
+                { loc: 'øst', label: 'vurdering ø' },
+                { loc: 'st', label: 'vurdering v' },
+              ].filter(({ loc }) => currentUser?.isSuperadmin || currentUser?.rateLocation === loc)
+                .map(({ loc, label }) => (
+              <tr key={`rate-${loc}`} className="border-b bg-amber-50" title={`Daglig vurdering av bemanning ${loc === 'øst' ? 'Øst' : 'Vest'}: − = for få på jobb, + = for mange, 0 = passe (lagres, grønt). Klikk flere ganger, −3..+3`}>
+                <td className="p-0.5 border-r text-[10px] font-medium text-gray-700 bg-amber-50 sticky left-0 z-10" style={{ minWidth: '70px' }}>
+                  {label}
+                </td>
+                {dates.map((date, dateIndex) => {
+                  const dateStr = toDateStr(date);
+                  const fb = (staffingFeedback || []).filter(f => f.date === dateStr && f.location === loc);
+                  const rec = getRecommended(dateStr);
+                  const locRec = loc === 'øst' ? rec?.['øst'] : rec?.st;
+                  const sum = fb.reduce((acc, f) => acc + (Number(f.rating) || 0), 0);
+                  const mine = currentUser ? fb.find(f => String(f.employeeId) === String(currentUser.id)) : null;
+                  const canRate = !!(currentUser && onRateStaffing && (currentUser.isSuperadmin || currentUser.rateLocation === loc));
+                  const badgeClass = sum > 0
+                    ? 'px-1 rounded bg-blue-500 text-white font-bold'
+                    : sum < 0
+                      ? 'px-1 rounded bg-red-600 text-white font-bold'
+                      : 'px-1 rounded bg-green-500 text-white font-bold';
+                  const revText = locRec ? `Omsetning: ${new Intl.NumberFormat('no-NO').format(locRec.amount)} kr · rek. ${locRec.staff}, faktisk ${locRec.actual}` : 'Ingen omsetningsdata';
+                  const fbTitle = (fb.length
+                    ? fb.map(f => { const r = Number(f.rating); return `${f.employeeName || f.employeeId}: ${r > 0 ? '+' + r : r} (${r > 0 ? 'for mange' : r < 0 ? 'for få' : 'passe'})`; }).join('\n') + '\n'
+                    : 'Ingen vurderinger ennå — bruk −/+ for å vurdere bemanningen\n') + revText;
+                  return (
+                    <td key={dateIndex} className="p-0.5 border-r text-center text-[9px]" title={fbTitle}>
+                      {fb.length > 0 && (
+                        <span className={badgeClass}>{sum > 0 ? `+${sum}` : `${sum}`}{fb.length > 1 ? `·${fb.length}` : ''}</span>
+                      )}
+                      {locRec && (
+                        <span className="block text-[7px] text-gray-400 leading-3">{new Intl.NumberFormat('no-NO', { notation: 'compact' }).format(locRec.amount)}</span>
+                      )}
+                      {canRate && (
+                        <span className="inline-flex gap-px ml-0.5 align-middle" title="Klikk + eller − flere ganger for å vurdere: −3..+3 (− = for få på jobb, + = for mange, 0 = passe lagres grønt)">
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); const cur = mine ? Number(mine.rating) : 0; onRateStaffing(dateStr, loc, Math.max(-3, cur - 1)); }}
+                            className="px-0.5 rounded border text-[8px] leading-3 bg-white text-gray-600 border-gray-300 hover:bg-red-100"
+                          >−</button>
+                          <span className={`px-0.5 rounded text-[8px] leading-3 font-bold ${!mine ? 'text-gray-400' : Number(mine.rating) > 0 ? 'text-blue-700' : Number(mine.rating) < 0 ? 'text-red-700' : 'text-green-600'}`}>
+                            {mine ? (Number(mine.rating) > 0 ? `+${mine.rating}` : `${mine.rating}`) : '0'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); const cur = mine ? Number(mine.rating) : 0; onRateStaffing(dateStr, loc, Math.min(3, cur + 1)); }}
+                            className="px-0.5 rounded border text-[8px] leading-3 bg-white text-gray-600 border-gray-300 hover:bg-blue-100"
+                          >+</button>
+                        </span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+                ))}
+                            {categoryGroups.flatMap(([category, categoryEmployees]) => [
                 <tr key={`cat-${category}`} className="border-b-2 border-gray-700 bg-gray-700 text-white">
                   <td
                     className="py-px px-3 border-r font-semibold text-xs uppercase tracking-wide sticky left-0 z-10"

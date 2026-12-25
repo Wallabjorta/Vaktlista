@@ -38,7 +38,10 @@ import {
   logAdminAction,
   getAuditLogs,
   functionsUrl,
-  saveDefaultShiftTimes as saveDefaultShiftTimesFirebase
+  saveDefaultShiftTimes as saveDefaultShiftTimesFirebase,
+  subscribeToStaffingFeedback,
+  saveStaffingFeedback,
+  deleteStaffingFeedback
 } from './firebase';
 import AuditLogView from './components/AuditLogView';
 import GroupEventModal from './components/GroupEventModal';
@@ -148,6 +151,18 @@ function App() {
 
   const [selectedDepartment, setSelectedDepartment] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
+  const [staffingFeedback, setStaffingFeedback] = useState([]);
+  useEffect(() => {
+    const unsub = subscribeToStaffingFeedback((fb) => setStaffingFeedback(fb || []));
+    return () => unsub && unsub();
+  }, []);
+
+  // Daglig bemanningsvurdering med −/+ (−3..+3); även 0 ("passe") lagras (grön) — per Bjørn
+  const handleRateStaffing = useCallback(async (dateStr, location, rating) => {
+    if (!currentUser?.id) return;
+    await saveStaffingFeedback({ date: dateStr, location, employeeId: currentUser.id, employeeName: currentUser.name, rating: Number(rating) });
+  }, [currentUser]);
+
   const [showHistory, setShowHistory] = useState(false);
   const [employeeSort, setEmployeeSort] = useState('name');
   const [showLoginModal, setShowLoginModal] = useState(false);
@@ -1158,6 +1173,8 @@ function App() {
               onDeleteGroupEvent={handleDeleteGroupEvent}
               onShowGroupOverview={() => setShowGroupOverview(true)}
               onAutoFill={(dates) => setAutoFillDates(dates)}
+              staffingFeedback={staffingFeedback}
+              onRateStaffing={handleRateStaffing}
               onEditShift={(shift, employeeName) => setShiftToEdit({ shift, employeeName })}
               embedded
             />
@@ -1395,6 +1412,8 @@ function App() {
           onDeleteGroupEvent={handleDeleteGroupEvent}
           onShowGroupOverview={() => setShowGroupOverview(true)}
           onAutoFill={(dates) => setAutoFillDates(dates)}
+          staffingFeedback={staffingFeedback}
+          onRateStaffing={handleRateStaffing}
           onEditShift={(shift, employeeName) => setShiftToEdit({ shift, employeeName })}
         />
       )}

@@ -36,6 +36,11 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Daglig bemanningsvurdering (-3..+3 per dag och sida) — samma öppna modell som övriga samlingar på main
+    match /staffingFeedback/{feedbackId} {
+      allow read, write: if true;
+    }
+
     // Granskningslogg: läs/skriv (appen loggar adminhandlinger klient-side)
     match /auditLogs/{logId} {
       allow read, write: if true;
