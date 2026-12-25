@@ -47,6 +47,7 @@ const departmentsCollection = collection(db, "departments");
 const usersCollection = collection(db, "users");
 const notificationsCollection = collection(db, "notifications");
 const leaveRequestsCollection = collection(db, "leaveRequests");
+const staffingFeedbackCollection = collection(db, "staffingFeedback");
 const swapRequestsCollection = collection(db, "swapRequests");
 const auditLogsCollection = collection(db, "auditLogs");
 const groupEventsCollection = collection(db, "groupEvents");
@@ -680,6 +681,30 @@ export const deleteShiftsByDateRange = async (startDate, endDate, { dryRun = fal
     }
   }
   return { total, deleted };
+};
+
+/**
+ * Daglig bemanningsvurdering: -1 = for få på jobb, 0 = passe, +1 = for mange.
+ * Ett dokument per (date, employee): id = "<date>_<employeeId>" (upsert).
+ */
+export const subscribeToStaffingFeedback = (callback) => {
+  return onSnapshot(staffingFeedbackCollection, (snapshot) => {
+    callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+  });
+};
+
+export const saveStaffingFeedback = async ({ date, employeeId, employeeName, rating }) => {
+  await setDoc(doc(db, "staffingFeedback", `${date}_${employeeId}`), {
+    date,
+    employeeId,
+    employeeName: employeeName || '',
+    rating: Number(rating),
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
+};
+
+export const deleteStaffingFeedback = async (date, employeeId) => {
+  await deleteDoc(doc(db, "staffingFeedback", `${date}_${employeeId}`));
 };
 
 export const deleteShift = async (id) => {

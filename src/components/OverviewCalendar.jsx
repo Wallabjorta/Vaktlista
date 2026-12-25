@@ -59,7 +59,9 @@ function OverviewCalendar({
   onEditGroupEvent,
   onDeleteGroupEvent,
   onShowGroupOverview,
-  onAutoFill
+  onAutoFill,
+  staffingFeedback = [],
+  onRateStaffing
 }) {
   // Local date state for navigation (må ligga före getDates som använder den)
   const [overviewDate, setOverviewDate] = useState(currentDate || new Date());
@@ -555,6 +557,48 @@ function OverviewCalendar({
                   })}
                 </tr>
               )}
+              <tr className="border-b bg-amber-50" title="Daglig vurdering av bemanning: −1 = for få på jobb, 0 = passe, +1 = for mange">
+                <td className="p-1 border-r text-xs font-medium text-gray-700 bg-amber-50 sticky left-0 z-10" style={{ minWidth: '70px' }}>
+                  Vurdering
+                </td>
+                {dates.map((date, dateIndex) => {
+                  const dateStr = toDateStr(date);
+                  const fb = (staffingFeedback || []).filter(f => f.date === dateStr);
+                  const sum = fb.reduce((acc, f) => acc + (Number(f.rating) || 0), 0);
+                  const mine = currentUser ? fb.find(f => String(f.employeeId) === String(currentUser.id)) : null;
+                  const canRate = !!(currentUser && onRateStaffing && (currentUser.canRateStaffing || currentUser.isAdmin || currentUser.isSuperadmin));
+                  const badgeClass = sum > 0
+                    ? 'px-1 rounded bg-blue-500 text-white font-bold'
+                    : sum < 0
+                      ? 'px-1 rounded bg-red-600 text-white font-bold'
+                      : 'px-1 rounded bg-green-500 text-white font-bold';
+                  const fbTitle = fb.length
+                    ? fb.map(f => `${f.employeeName || f.employeeId}: ${Number(f.rating) === 1 ? '+1 (for mange)' : Number(f.rating) === -1 ? '−1 (for få)' : '0 (passe)'}`).join('\n')
+                    : 'Ingen vurderinger ennå — bruk −1/0/+1 for å vurdere bemanningen';
+                  return (
+                    <td key={dateIndex} className="p-0.5 border-r text-center text-[10px]" title={fbTitle}>
+                      {fb.length > 0 && (
+                        <span className={badgeClass}>{sum > 0 ? `+${sum}` : `${sum}`}{fb.length > 1 ? `·${fb.length}` : ''}</span>
+                      )}
+                      {canRate && (
+                        <span className="inline-flex gap-px ml-0.5 align-middle">
+                          {[-1, 0, 1].map(r => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); onRateStaffing(dateStr, r); }}
+                              className={`px-0.5 rounded border text-[9px] leading-3 ${mine && Number(mine.rating) === r ? 'bg-amber-600 text-white border-amber-700 font-bold' : 'bg-white text-gray-600 border-gray-300 hover:bg-amber-100'}`}
+                              title={r === 1 ? 'For mange på jobb (+1)' : r === -1 ? 'For få på jobb (−1)' : 'Passe bemanning (0)'}
+                            >
+                              {r === 1 ? '+1' : r === -1 ? '−1' : '0'}
+                            </button>
+                          ))}
+                        </span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
               {categoryGroups.flatMap(([category, categoryEmployees]) => [
                 <tr key={`cat-${category}`} className="border-b-2 border-gray-700 bg-gray-700 text-white">
                   <td

@@ -265,6 +265,18 @@ function EditEmployeeModal({ employee, departments, employees = [], currentUser,
               </div>
             )}
 
+            {currentUser?.isSuperadmin && (
+              <div className="flex items-center gap-2">
+                <label className="block text-sm font-medium">Kan vurdere bemanning (−1/0/+1 per dag i oversikten)</label>
+                <input
+                  type="checkbox"
+                  checked={editedEmployee.canRateStaffing || false}
+                  onChange={(e) => setEditedEmployee(prev => ({ ...prev, canRateStaffing: e.target.checked }))}
+                  className="w-4 h-4"
+                />
+              </div>
+            )}
+
             {/* Passord */}
             <div>
               <label className="block text-sm font-medium mb-1">Passord</label>
