@@ -563,7 +563,7 @@ function OverviewCalendar({
               ].filter(({ loc }) => currentUser?.isSuperadmin || currentUser?.rateLocation === loc)
                 .map(({ loc, label }) => (
               <tr key={`rate-${loc}`} className="border-b bg-amber-50" title={`Daglig vurdering av bemanning ${loc === 'øst' ? 'Øst' : 'Vest'}: − = for få på jobb, + = for mange, 0 = passe (lagres, grønt). Klikk flere ganger, −3..+3`}>
-                <td className="p-1 border-r text-xs font-medium text-gray-700 bg-amber-50 sticky left-0 z-10" style={{ minWidth: '70px' }}>
+                <td className="p-0.5 border-r text-[10px] font-medium text-gray-700 bg-amber-50 sticky left-0 z-10" style={{ minWidth: '70px' }}>
                   {label}
                 </td>
                 {dates.map((date, dateIndex) => {
@@ -584,27 +584,27 @@ function OverviewCalendar({
                     ? fb.map(f => { const r = Number(f.rating); return `${f.employeeName || f.employeeId}: ${r > 0 ? '+' + r : r} (${r > 0 ? 'for mange' : r < 0 ? 'for få' : 'passe'})`; }).join('\n') + '\n'
                     : 'Ingen vurderinger ennå — bruk −/+ for å vurdere bemanningen\n') + revText;
                   return (
-                    <td key={dateIndex} className="p-0.5 border-r text-center text-[10px]" title={fbTitle}>
+                    <td key={dateIndex} className="p-0.5 border-r text-center text-[9px]" title={fbTitle}>
                       {fb.length > 0 && (
                         <span className={badgeClass}>{sum > 0 ? `+${sum}` : `${sum}`}{fb.length > 1 ? `·${fb.length}` : ''}</span>
                       )}
                       {locRec && (
-                        <span className="block text-[8px] text-gray-400 leading-3">{new Intl.NumberFormat('no-NO', { notation: 'compact' }).format(locRec.amount)}</span>
+                        <span className="block text-[7px] text-gray-400 leading-3">{new Intl.NumberFormat('no-NO', { notation: 'compact' }).format(locRec.amount)}</span>
                       )}
                       {canRate && (
                         <span className="inline-flex gap-px ml-0.5 align-middle" title="Klikk + eller − flere ganger for å vurdere: −3..+3 (− = for få på jobb, + = for mange, 0 = passe lagres grønt)">
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); const cur = mine ? Number(mine.rating) : 0; onRateStaffing(dateStr, loc, Math.max(-3, cur - 1)); }}
-                            className="px-1 rounded border text-[9px] leading-3 bg-white text-gray-600 border-gray-300 hover:bg-red-100"
+                            className="px-0.5 rounded border text-[8px] leading-3 bg-white text-gray-600 border-gray-300 hover:bg-red-100"
                           >−</button>
-                          <span className={`px-0.5 rounded text-[9px] leading-3 font-bold ${!mine ? 'text-gray-400' : Number(mine.rating) > 0 ? 'text-blue-700' : Number(mine.rating) < 0 ? 'text-red-700' : 'text-green-600'}`}>
+                          <span className={`px-0.5 rounded text-[8px] leading-3 font-bold ${!mine ? 'text-gray-400' : Number(mine.rating) > 0 ? 'text-blue-700' : Number(mine.rating) < 0 ? 'text-red-700' : 'text-green-600'}`}>
                             {mine ? (Number(mine.rating) > 0 ? `+${mine.rating}` : `${mine.rating}`) : '0'}
                           </span>
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); const cur = mine ? Number(mine.rating) : 0; onRateStaffing(dateStr, loc, Math.min(3, cur + 1)); }}
-                            className="px-1 rounded border text-[9px] leading-3 bg-white text-gray-600 border-gray-300 hover:bg-blue-100"
+                            className="px-0.5 rounded border text-[8px] leading-3 bg-white text-gray-600 border-gray-300 hover:bg-blue-100"
                           >+</button>
                         </span>
                       )}
