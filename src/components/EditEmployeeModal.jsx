@@ -251,6 +251,21 @@ function EditEmployeeModal({ employee, departments, employees = [], currentUser,
               </div>
             )}
 
+            {currentUser?.isSuperadmin && (
+              <div>
+                <label className="block text-sm font-medium mb-1">Kan vurdere bemanning — hvilken side? (−/+ per dag i oversikten, −3..+3)</label>
+                <select
+                  value={editedEmployee.rateLocation || ''}
+                  onChange={(e) => setEditedEmployee(prev => ({ ...prev, rateLocation: e.target.value || undefined }))}
+                  className="w-full p-2 border rounded"
+                >
+                  <option value="">Ingen</option>
+                  <option value="øst">Øst-siden (Skiutleie Øst / Butikk Øst)</option>
+                  <option value="st">Vest-siden (Skiutleie Vest / Butikk Vest)</option>
+                </select>
+              </div>
+            )}
+
             {/* Passord */}
             <div>
               <label className="block text-sm font-medium mb-1">Passord</label>
