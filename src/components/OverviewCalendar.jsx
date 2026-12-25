@@ -558,8 +558,8 @@ function OverviewCalendar({
                 </tr>
               )}
               {[
-                { loc: 'øst', label: 'Vurdering Ø' },
-                { loc: 'st', label: 'Vurdering V' },
+                { loc: 'øst', label: 'vurdering ø' },
+                { loc: 'st', label: 'vurdering v' },
               ].filter(({ loc }) => currentUser?.isSuperadmin || currentUser?.rateLocation === loc)
                 .map(({ loc, label }) => (
               <tr key={`rate-${loc}`} className="border-b bg-amber-50" title={`Daglig vurdering av bemanning ${loc === 'øst' ? 'Øst' : 'Vest'}: − = for få på jobb, + = for mange, 0 = passe (lagres, grønt). Klikk flere ganger, −3..+3`}>
