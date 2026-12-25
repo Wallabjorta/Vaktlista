@@ -266,14 +266,17 @@ function EditEmployeeModal({ employee, departments, employees = [], currentUser,
             )}
 
             {currentUser?.isSuperadmin && (
-              <div className="flex items-center gap-2">
-                <label className="block text-sm font-medium">Kan vurdere bemanning (−1/0/+1 per dag i oversikten)</label>
-                <input
-                  type="checkbox"
-                  checked={editedEmployee.canRateStaffing || false}
-                  onChange={(e) => setEditedEmployee(prev => ({ ...prev, canRateStaffing: e.target.checked }))}
-                  className="w-4 h-4"
-                />
+              <div>
+                <label className="block text-sm font-medium mb-1">Kan vurdere bemanning — hvilken side? (−1/0/+1 per dag i oversikten)</label>
+                <select
+                  value={editedEmployee.rateLocation || ''}
+                  onChange={(e) => setEditedEmployee(prev => ({ ...prev, rateLocation: e.target.value || undefined }))}
+                  className="w-full p-2 border rounded"
+                >
+                  <option value="">Ingen</option>
+                  <option value="øst">Øst-siden (Skiutleie Øst / Butikk Øst)</option>
+                  <option value="st">Vest-siden (Skiutleie Vest / Butikk Vest)</option>
+                </select>
               </div>
             )}
 
