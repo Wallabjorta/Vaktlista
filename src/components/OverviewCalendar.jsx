@@ -74,9 +74,13 @@ function OverviewCalendar({
     const startDate = new Date(overviewDate || new Date());
     startDate.setHours(0, 0, 0, 0);
 
-    const dayOfWeek = startDate.getDay();
-    const daysToSubtract = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    startDate.setDate(startDate.getDate() - daysToSubtract);
+    // På mobil (embedded) börjar vi ALLTID på dagens datum — dagens dato blir
+    // då alltid första kolumnen (längst till vänster). På desktop börjar vi på måndag.
+    if (!embedded) {
+      const dayOfWeek = startDate.getDay();
+      const daysToSubtract = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      startDate.setDate(startDate.getDate() - daysToSubtract);
+    }
 
     // 12 weeks for 3 months overview (instead of 32)
     for (let week = 0; week < 12; week++) {
@@ -466,11 +470,13 @@ function OverviewCalendar({
                   </div>
                 </th>
                 {dates.map((date, index) => {
+                  const now = new Date(); now.setHours(0, 0, 0, 0);
                   const isToday = date.toDateString() === new Date().toDateString();
+                  const isPast = date < now;
                   return (
                     <th
                       key={index}
-                      className={`p-0.5 text-center border-r last:border-r-0 text-xs sticky top-0 z-20 ${isToday ? 'bg-gray-100' : 'bg-gray-50'}`}
+                      className={`p-0.5 text-center border-r last:border-r-0 text-xs sticky top-0 z-20 ${isToday ? 'bg-gray-100' : isPast ? 'bg-gray-200' : 'bg-gray-50'}`}
                       style={{ width: '48px' }}
                    >
                       <div className="font-medium text-gray-700 truncate">
@@ -627,11 +633,15 @@ function OverviewCalendar({
                     const holiday = isHoliday(dateStr);
                     const vacation = isVacation(dateStr);
                     const sunday = isSunday(date);
+                    const now0 = new Date(); now0.setHours(0, 0, 0, 0);
                     const isToday = date.toDateString() === new Date().toDateString();
+                    const isPast = date < now0;
 
                     let bgStyle = { backgroundColor: 'white', minWidth: '20px' };
                     if (isToday) {
                       bgStyle = { ...bgStyle, backgroundColor: '#f3f4f6' };
+                    } else if (isPast) {
+                      bgStyle = { ...bgStyle, backgroundColor: '#e9eaee' };
                     } else if (holiday) {
                       bgStyle = { ...bgStyle, backgroundColor: holidayColor };
                     } else if (sunday) {

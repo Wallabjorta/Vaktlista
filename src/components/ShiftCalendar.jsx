@@ -148,11 +148,16 @@ function ShiftCalendar({
     const startDate = new Date(currentDate);
     startDate.setHours(0, 0, 0, 0);
 
-    const dayOfWeek = startDate.getDay();
-    const daysToSubtract = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    startDate.setDate(startDate.getDate() - daysToSubtract);
+    // På mobil börjar kalendern på dagens datum (dagens datum längst till vänster)
+    const isMobileView = typeof window !== 'undefined' && window.matchMedia
+      && window.matchMedia('(max-width: 767px)').matches;
+    if (!isMobileView) {
+      const dayOfWeek = startDate.getDay();
+      const daysToSubtract = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      startDate.setDate(startDate.getDate() - daysToSubtract);
+    }
 
-    const startWeek = showHistory ? -1 : 0;
+    const startWeek = showHistory && !isMobileView ? -1 : 0;
 
     for (let week = startWeek; week < 32; week++) {
       for (let day = 0; day < 7; day++) {
@@ -265,11 +270,13 @@ function ShiftCalendar({
                 )}
               </th>
               {dates.map((date, index) => {
+                const now = new Date(); now.setHours(0, 0, 0, 0);
                 const isToday = date.toDateString() === new Date().toDateString();
+                const isPast = date < now;
                 return (
                   <th
                     key={index}
-                    className={`p-1 md:p-2 text-center border-r last:border-r-0 text-xs md:text-sm sticky top-0 z-20 ${isToday ? 'bg-gray-100' : 'bg-gray-50'}`}
+                    className={`p-1 md:p-2 text-center border-r last:border-r-0 text-xs md:text-sm sticky top-0 z-20 ${isToday ? 'bg-gray-100' : isPast ? 'bg-gray-200' : 'bg-gray-50'}`}
                   >
                     <div className="font-medium text-gray-700 truncate">
                       {date.toLocaleDateString('no-NO', { timeZone: 'Europe/Oslo', weekday: 'short', day: 'numeric', month: 'short' })}
@@ -318,11 +325,15 @@ function ShiftCalendar({
                   const holiday = isHoliday(dateStr);
                   const vacation = isVacation(dateStr);
                   const sunday = isSunday(date);
+                  const now0 = new Date(); now0.setHours(0, 0, 0, 0);
                   const isToday = date.toDateString() === new Date().toDateString();
+                  const isPast = date < now0;
 
                   let bgStyle = { backgroundColor: 'white' };
                   if (isToday) {
                     bgStyle = { backgroundColor: '#f3f4f6' };
+                  } else if (isPast) {
+                    bgStyle = { backgroundColor: '#e9eaee' };
                   } else if (holiday) {
                     bgStyle = { backgroundColor: holidayColor };
                   } else if (sunday) {
