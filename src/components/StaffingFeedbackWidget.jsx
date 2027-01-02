@@ -20,6 +20,7 @@ function StaffingFeedbackWidget({ currentUser, staffingFeedback = [], onRateStaf
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(null);
+  const [isOpen, setIsOpen] = useState(false);
 
   const dayFeedback = useMemo(() => (staffingFeedback || [])
     .filter(item => item.date === date && item.location === location)
@@ -64,10 +65,26 @@ function StaffingFeedbackWidget({ currentUser, staffingFeedback = [], onRateStaf
   };
 
   return (
-    <section className="m-2 p-3 rounded-lg border border-amber-300 bg-amber-50" aria-labelledby="staffing-feedback-title">
-      <h3 id="staffing-feedback-title" className="font-semibold text-gray-800">Vurder bemanning</h3>
-      <p className="text-xs text-gray-600 mt-0.5">Din vurdering og kommentar er synlig for andre som vurderer bemanning.</p>
-      <form onSubmit={handleSubmit} className="mt-3 space-y-3">
+    <section className="m-2 p-3 rounded-lg border border-amber-300 bg-amber-50 shrink-0" aria-labelledby="staffing-feedback-title">
+      <h3 id="staffing-feedback-title" className="font-semibold text-gray-800">
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls="staffing-feedback-form"
+          onClick={() => setIsOpen(open => !open)}
+          className="w-full flex items-center justify-between gap-2 text-left"
+        >
+          <span>
+            <span className="block">Vurder bemanning</span>
+            <span className="block mt-0.5 text-xs font-normal text-gray-600">
+              {isOpen ? 'Skjul widgeten for å se mer av kalenderen' : 'Åpne for vurdering og kommentar · kalenderen vises under'}
+            </span>
+          </span>
+          <span aria-hidden="true" className="text-amber-700">{isOpen ? '▲' : '▼'}</span>
+        </button>
+      </h3>
+      <p hidden={!isOpen} className="text-xs text-gray-600 mt-0.5">Din vurdering og kommentar er synlig for andre som vurderer bemanning.</p>
+      <form id="staffing-feedback-form" hidden={!isOpen} onSubmit={handleSubmit} className="mt-3 space-y-3">
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label htmlFor="staffing-feedback-date" className="block text-xs font-medium text-gray-700 mb-1">Dato</label>
@@ -162,7 +179,7 @@ function StaffingFeedbackWidget({ currentUser, staffingFeedback = [], onRateStaf
       </form>
 
       {dayFeedback.length > 0 && (
-        <div className="mt-4 pt-3 border-t border-amber-200">
+        <div hidden={!isOpen} className="mt-4 pt-3 border-t border-amber-200">
           <h4 className="text-sm font-semibold text-gray-800">Vurderinger for valgt dag</h4>
           <ul className="mt-2 space-y-2">
             {dayFeedback.map(item => {

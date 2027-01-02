@@ -468,7 +468,12 @@ function OverviewCalendar({
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-x-auto overflow-y-auto" style={{ overflowX: 'scroll', overflowY: 'scroll' }}>
+        <div
+          className={embedded
+            ? 'flex-1 min-h-[18rem] overflow-x-auto overflow-y-auto'
+            : 'flex-1 min-h-0 overflow-x-auto overflow-y-auto'}
+          style={{ overflowX: 'scroll', overflowY: 'scroll' }}
+        >
           <table className="w-full border-separate" style={{ tableLayout: 'fixed', minWidth: '4090px', borderSpacing: 0 }}>
             <thead>
               <tr className="border-b">
