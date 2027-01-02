@@ -2,6 +2,7 @@ import { getISOWeekNumber } from '../utils/weekNumber';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { EMPLOYEE_CATEGORIES, groupByShiftCategory } from './ShiftCalendar';
 import GroupBarsRow from './GroupBarsRow';
+import StaffingFeedbackWidget from './StaffingFeedbackWidget';
 import { subscribeToRevenues, subscribeToStaffingConfig, recommendStaffing, deleteShiftsByDateRange } from '../firebase';
 import { auditShifts } from '../hooks/useWorkLawValidation';
 
@@ -234,6 +235,14 @@ function OverviewCalendar({
     return result;
   }, [revenueByDateAndLocation, staffingConfigs, actualByDateAndLocation]);
 
+  const getStaffingSummary = useCallback((dateStr, location) => {
+    const rec = getRecommended(dateStr);
+    return {
+      actual: actualByDateAndLocation.get(`${location}_${dateStr}`) || 0,
+      recommended: location === 'øst' ? rec?.['øst'] : rec?.st
+    };
+  }, [getRecommended, actualByDateAndLocation]);
+
   // Local date state for navigation
   const [selectedCells, setSelectedCells] = useState([]);
   // Klicka på ett namn → hela raden markeras (lätt att se när den ansatte jobbar)
@@ -426,6 +435,15 @@ function OverviewCalendar({
           </div>
         </div>
 
+        {embedded && (
+          <StaffingFeedbackWidget
+            currentUser={currentUser}
+            staffingFeedback={staffingFeedback}
+            onRateStaffing={onRateStaffing}
+            getStaffingSummary={getStaffingSummary}
+          />
+        )}
+
         {debugIssues && (
           <div className="mb-2 p-3 rounded border bg-white max-h-48 overflow-y-auto" style={{ borderColor: debugIssues.length ? '#dc2626' : '#16a34a' }}>
             <div className="flex justify-between items-center mb-1">
@@ -566,12 +584,16 @@ function OverviewCalendar({
                       : 'px-1 rounded bg-green-500 text-white font-bold';
                   const revText = locRec ? `Omsetning: ${new Intl.NumberFormat('no-NO').format(locRec.amount)} kr · rek. ${locRec.staff}, faktisk ${locRec.actual}` : 'Ingen omsetningsdata';
                   const fbTitle = (fb.length
-                    ? fb.map(f => { const r = Number(f.rating); return `${f.employeeName || f.employeeId}: ${r > 0 ? '+' + r : r} (${r > 0 ? 'for mange' : r < 0 ? 'for få' : 'passe'})`; }).join('\n') + '\n'
+                    ? fb.map(f => {
+                      const r = Number(f.rating);
+                      const comment = f.comment ? ` — Kommentar: ${f.comment}` : '';
+                      return `${f.employeeName || f.employeeId}: ${r > 0 ? '+' + r : r} (${r > 0 ? 'for mange' : r < 0 ? 'for få' : 'passe'})${comment}`;
+                    }).join('\n') + '\n'
                     : 'Ingen vurderinger ennå — bruk −/+ for å vurdere bemanningen\n') + revText;
                   return (
                     <td key={dateIndex} className="p-0.5 border-r text-center text-[9px]" title={fbTitle}>
                       {fb.length > 0 && (
-                        <span className={badgeClass}>{sum > 0 ? `+${sum}` : `${sum}`}{fb.length > 1 ? `·${fb.length}` : ''}</span>
+                        <span className={badgeClass}>{sum > 0 ? `+${sum}` : `${sum}`}{fb.length > 1 ? `·${fb.length}` : ''}{fb.some(f => f.comment?.trim()) ? ' 💬' : ''}</span>
                       )}
                       {locRec && (
                         <span className="block text-[7px] text-gray-400 leading-3">{new Intl.NumberFormat('no-NO', { notation: 'compact' }).format(locRec.amount)}</span>

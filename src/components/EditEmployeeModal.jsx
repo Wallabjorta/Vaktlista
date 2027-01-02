@@ -253,7 +253,7 @@ function EditEmployeeModal({ employee, departments, employees = [], currentUser,
 
             {currentUser?.isSuperadmin && (
               <div>
-                <label className="block text-sm font-medium mb-1">Kan vurdere bemanning — hvilken side? (−/+ per dag i oversikten, −3..+3)</label>
+                <label className="block text-sm font-medium mb-1">Kan vurdere bemanning — hvilken side? (mobilwidget og −/+ i oversikten, −3..+3, med kommentar)</label>
                 <select
                   value={editedEmployee.rateLocation || ''}
                   onChange={(e) => setEditedEmployee(prev => ({ ...prev, rateLocation: e.target.value || undefined }))}

@@ -158,9 +158,19 @@ function App() {
   }, []);
 
   // Daglig bemanningsvurdering med −/+ (−3..+3); även 0 ("passe") lagras (grön) — per Bjørn
-  const handleRateStaffing = useCallback(async (dateStr, location, rating) => {
-    if (!currentUser?.id) return;
-    await saveStaffingFeedback({ date: dateStr, location, employeeId: currentUser.id, employeeName: currentUser.name, rating: Number(rating) });
+  const handleRateStaffing = useCallback(async (dateStr, location, rating, comment) => {
+    if (!currentUser?.id) throw new Error('Du må være logget inn for å vurdere bemanning.');
+    if (!currentUser.isSuperadmin && currentUser.rateLocation !== location) {
+      throw new Error('Du har ikke tilgang til å vurdere denne siden.');
+    }
+    await saveStaffingFeedback({
+      date: dateStr,
+      location,
+      employeeId: currentUser.id,
+      employeeName: currentUser.name,
+      rating: Number(rating),
+      comment
+    });
   }, [currentUser]);
 
   const [showHistory, setShowHistory] = useState(false);

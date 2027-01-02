@@ -691,15 +691,17 @@ export const subscribeToStaffingFeedback = (callback) => {
   });
 };
 
-export const saveStaffingFeedback = async ({ date, location, employeeId, employeeName, rating }) => {
-  await setDoc(doc(db, "staffingFeedback", `${date}_${location}_${employeeId}`), {
+export const saveStaffingFeedback = async ({ date, location, employeeId, employeeName, rating, comment }) => {
+  const feedback = {
     date,
     location,
     employeeId,
     employeeName: employeeName || '',
     rating: Number(rating),
     updatedAt: new Date().toISOString()
-  }, { merge: true });
+  };
+  if (typeof comment === 'string') feedback.comment = comment.trim();
+  await setDoc(doc(db, "staffingFeedback", `${date}_${location}_${employeeId}`), feedback, { merge: true });
 };
 
 export const deleteStaffingFeedback = async (date, location, employeeId) => {
